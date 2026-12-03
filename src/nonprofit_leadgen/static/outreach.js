@@ -1,4 +1,13 @@
 const form = document.getElementById("generate-form");
+const contactButton = document.getElementById("record-contact-button");
+if (contactButton) {
+  contactButton.addEventListener("click", () => {
+    const contactForm = document.getElementById("record-contact-form");
+    contactForm.hidden = !contactForm.hidden;
+    contactButton.setAttribute("aria-expanded", String(!contactForm.hidden));
+    if (!contactForm.hidden) document.getElementById("sent-at").focus();
+  });
+}
 if (form) {
   form.addEventListener("submit", () => {
     document.getElementById("generate-button").disabled = true;

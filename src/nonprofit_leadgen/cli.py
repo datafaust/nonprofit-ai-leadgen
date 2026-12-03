@@ -22,6 +22,7 @@ def main(argv=None):
     history.add_argument("--id", required=True, help="Organization ID or its first eight characters")
     exp = sub.add_parser("export")
     exp.add_argument("--borough")
+    exp.add_argument("--category", help="Source category, e.g. Education or Arts & Culture")
     exp.add_argument("--output", required=True)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
@@ -75,7 +76,7 @@ def main(argv=None):
                 print(f"{row[0]} {row['checked_at'][:19]}: {row['status']}" + (f" ({detail})" if detail else ""))
             return 0
         try:
-            count = export_csv(db, args.output, args.borough)
+            count = export_csv(db, args.output, args.borough, args.category)
         except ValueError as exc:
             parser.error(str(exc))
         print(f"Exported {count} organizations to {args.output}")
