@@ -204,3 +204,48 @@ def test_model_dropdown_selection_and_unavailable_state(app, monkeypatch):
     assert b"No writing models are installed" in unavailable.data
     assert b'name="model" id="model" required disabled' in unavailable.data
     assert client.post("/leads/org-1/drafts", data={**data, "model": "mistral:latest"}).status_code == 400
+
+
+def test_draft_actions_preserve_return_state(app, monkeypatch):
+    from html.parser import HTMLParser
+    from urllib.parse import parse_qs, urlsplit
+
+    class Actions(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.urls = []
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "form":
+                self.urls.append(attrs["action"])
+            elif tag == "a" and "draft=" in attrs.get("href", ""):
+                self.urls.append(attrs["href"])
+
+    result = {"subject": "Hello", "body": "Could we talk?", "personalization_basis": "Food distribution", "warnings": []}
+    monkeypatch.setattr("nonprofit_leadgen.web.generate_draft", lambda *a, **kw: ("qwen2.5:7b", result))
+    client = app.test_client()
+    state = {"q": "Example", "borough": "Queens", "website_status": "reachable", "email_status": "with_email", "page": "2"}
+    data = {"csrf_token": app.config["DRAFT_CSRF_TOKEN"], "objective": "partnership", "tone": "direct", "length": "short", "model": "qwen2.5:7b"}
+    response = client.post("/leads/org-1/drafts", query_string=state, data=data)
+    assert response.status_code == 303
+    def assert_state(url):
+        query = parse_qs(urlsplit(url).query)
+        for key, value in state.items():
+            assert query[key] == [value]
+    assert_state(response.location)
+    page = client.get(response.location)
+    parser = Actions()
+    parser.feed(page.data.decode())
+    assert len(parser.urls) == 4  # Contact form, draft forms, and draft history link.
+    for url in parser.urls:
+        assert_state(url)
+    edited = client.post(next(url for url in parser.urls if "/edit" in url), data={"csrf_token": data["csrf_token"], "subject": "Edited", "body": "Edited body"})
+    assert edited.status_code == 303
+    assert_state(edited.location)
+    monkeypatch.setattr("nonprofit_leadgen.web.generate_draft", lambda *a, **kw: (_ for _ in ()).throw(DraftError("Unavailable")))
+    failed = client.post("/leads/org-1/drafts", query_string=state, data=data)
+    assert failed.status_code == 400
+    parser = Actions()
+    parser.feed(failed.data.decode())
+    for url in parser.urls:
+        assert_state(url)

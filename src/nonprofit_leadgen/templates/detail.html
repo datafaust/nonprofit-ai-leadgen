@@ -1,23 +1,37 @@
 {% extends "base.html" %}
+{% from "links.html" import website_link %}
 {% block title %}{{ lead.name }}{% endblock %}
 {% block content %}
-<div class="back-row"><a href="{{ url_for('index') }}">← All leads</a></div>
+<div class="back-row"><a href="{{ results_url }}">← Back to results</a></div>
 <section class="detail-header"><p class="eyebrow">Organization detail</p><h1>{{ lead.name }}</h1><p class="subtle">{{ lead.category or 'Category not listed' }}{% if lead.borough %} · {{ lead.borough }}{% endif %}</p></section>
 <div class="detail-grid">
   <div class="main-column">
     <section class="panel"><h2>About</h2><p class="description">{{ lead.description or 'No description provided by the source.' }}</p></section>
     <section class="panel"><h2>Source records</h2><p class="hint">These are dataset claims, not independent verification.</p>
-      {% for source in sources %}<div class="source-record"><strong>{{ source.source|replace('_', ' ')|title }}</strong><dl><dt>Record ID</dt><dd>{{ source.source_record_id }}</dd><dt>Claimed website</dt><dd>{{ source.claimed_website or 'Not listed' }}</dd><dt>Source page</dt><dd>{{ source.source_url }}</dd><dt>Imported</dt><dd>{{ source.extracted_at[:10] }}</dd><dt>Method</dt><dd>{{ source.extraction_method }}</dd></dl></div>{% endfor %}
+      {% for source in sources %}<div class="source-record"><strong>{{ source.source|replace('_', ' ')|title }}</strong><dl><dt>Record ID</dt><dd>{{ source.source_record_id }}</dd><dt>Claimed website</dt><dd>{{ website_link(source.claimed_website) }}</dd><dt>Source page</dt><dd>{{ website_link(source.source_url) }}</dd><dt>Imported</dt><dd>{{ source.extracted_at[:10] }}</dd><dt>Method</dt><dd>{{ source.extraction_method }}</dd></dl></div>{% endfor %}
     </section>
   </div>
   <div class="side-column">
-    <section class="panel"><h2>Contact &amp; location</h2><dl class="facts"><dt>Website</dt><dd class="break-word">{{ lead.website or 'Not listed' }}</dd><dt>Email</dt><dd>{{ lead.email or 'Not listed' }}</dd><dt>Phone</dt><dd>{{ lead.phone or 'Not listed' }}</dd><dt>Address</dt><dd>{{ lead.street_address or 'Not listed' }}{% if lead.city %}<br>{{ lead.city }}{% endif %}{% if lead.state %}, {{ lead.state }}{% endif %}{% if lead.zip_code %} {{ lead.zip_code }}{% endif %}</dd><dt>Verification</dt><dd>{{ 'Source-reported; not verified' if lead.contact_verification_status == 'source_reported' else 'No contact listed' }}</dd></dl></section>
-    <section class="panel"><h2>Website checks</h2><p class="hint">Reachability does not verify organization identity or nonprofit status.</p>{% for check in checks %}<div class="source-record"><strong>{{ check.status|replace('_', ' ')|title }}</strong><dl><dt>Checked</dt><dd>{{ check.checked_at[:16] }}</dd><dt>HTTP</dt><dd>{{ check.http_status or '—' }}</dd><dt>Reason</dt><dd>{{ check.error_type or '—' }}</dd><dt>Final URL</dt><dd>{{ check.final_url or '—' }}</dd></dl></div>{% else %}<p class="hint">Not checked yet.</p>{% endfor %}</section>
-    <section class="panel"><h2>Website emails</h2><p class="hint">Public general inboxes; verify the site and address before outreach.</p>{% for item in website_emails %}<div class="source-record"><strong>{{ item.email }}</strong><dl><dt>Source page</dt><dd class="break-word">{{ item.source_url }}</dd><dt>Found</dt><dd>{{ item.discovered_at[:16] }}</dd><dt>Status</dt><dd>{{ item.verification_status|title }}</dd></dl></div>{% else %}<p class="hint">No general inbox found for this website.</p>{% endfor %}</section>
+    <section class="panel action-panel" id="contact-history"><h2>Email contact history</h2>
+      {% if contacts %}<p><strong>Contacted</strong> · {{ contacts[0].sent_at|replace('T', ' ') }}</p>{% else %}<p>Not contacted</p>{% endif %}
+      <p class="hint">Record an email you already sent. Use the local date and time when you sent it. This only saves a record.</p>
+      <button type="button" id="record-contact-button" aria-expanded="{{ 'true' if contact_error else 'false' }}" aria-controls="record-contact-form">Record sent email</button>
+      {% if contact_error %}<p class="form-error" role="alert">{{ contact_error }}</p>{% endif %}
+      <form id="record-contact-form" action="{{ url_for('record_contact', lead_id=lead.organization_id, **list_state) }}" method="post"{% if not contact_error %} hidden{% endif %}>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="sent-at">Email sent date and time (local)</label>
+        <input type="datetime-local" name="sent_at" id="sent-at" required>
+        <button type="submit">Save contact record</button>
+      </form>
+      {% if contacts %}<div class="draft-history"><h3>Sent emails (latest 30)</h3>{% for contact in contacts %}<p>{{ contact.sent_at|replace('T', ' ') }} · Manually recorded</p>{% endfor %}</div>{% endif %}
+    </section>
+    <section class="panel"><h2>Contact &amp; location</h2><dl class="facts"><dt>Website</dt><dd class="break-word">{{ website_link(lead.website) }}</dd><dt>Email</dt><dd>{{ lead.email or 'Not listed' }}</dd><dt>Phone</dt><dd>{{ lead.phone or 'Not listed' }}</dd><dt>Address</dt><dd>{{ lead.street_address or 'Not listed' }}{% if lead.city %}<br>{{ lead.city }}{% endif %}{% if lead.state %}, {{ lead.state }}{% endif %}{% if lead.zip_code %} {{ lead.zip_code }}{% endif %}</dd><dt>Verification</dt><dd>{{ 'Source-reported; not verified' if lead.contact_verification_status == 'source_reported' else 'No contact listed' }}</dd></dl></section>
+    <section class="panel"><h2>Website checks</h2><p class="hint">Reachability does not verify organization identity or nonprofit status.</p>{% for check in checks %}<div class="source-record"><strong>{{ check.status|replace('_', ' ')|title }}</strong><dl><dt>Checked</dt><dd>{{ check.checked_at[:16] }}</dd><dt>HTTP</dt><dd>{{ check.http_status or '—' }}</dd><dt>Reason</dt><dd>{{ check.error_type or '—' }}</dd><dt>Final URL</dt><dd>{{ website_link(check.final_url, '—') }}</dd></dl></div>{% else %}<p class="hint">Not checked yet.</p>{% endfor %}</section>
+    <section class="panel"><h2>Website emails</h2><p class="hint">Public general inboxes; verify the site and address before outreach.</p>{% for item in website_emails %}<div class="source-record"><strong>{{ item.email }}</strong><dl><dt>Source page</dt><dd class="break-word">{{ website_link(item.source_url) }}</dd><dt>Found</dt><dd>{{ item.discovered_at[:16] }}</dd><dt>Status</dt><dd>{{ item.verification_status|title }}</dd></dl></div>{% else %}<p class="hint">No general inbox found for this website.</p>{% endfor %}</section>
     <section class="panel action-panel" id="outreach"><h2>Outreach draft</h2><p class="hint">Generated locally for review. No email is sent. Verify every claim and contact before use.</p>
       {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
       {% if model_error %}<p class="form-error" role="alert">{{ model_error }}</p>{% endif %}
-      <form action="{{ url_for('create_draft', lead_id=lead.organization_id) }}" method="post" id="generate-form">
+      <form action="{{ url_for('create_draft', lead_id=lead.organization_id, **list_state) }}" method="post" id="generate-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="objective">Outreach objective</label><select name="objective" id="objective" required>{% for key, item in objectives.items() %}<option value="{{ key }}"{% if (form.objective or (draft.objective if draft else 'pro_bono_ai')) == key %} selected{% endif %}>{{ item[0] }}</option>{% endfor %}</select>
         <label for="model">Ollama model</label><select name="model" id="model" required{% if not models %} disabled{% endif %}>{% for name in models %}<option value="{{ name }}"{% if (form.model or (draft.model if draft and draft.model in models else default_model)) == name %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
@@ -27,7 +41,7 @@
         <button type="submit" id="generate-button"{% if not models %} disabled{% endif %}>{{ 'Regenerate as new draft' if draft else 'Generate draft' }}</button><p class="hint" id="loading-status" role="status" hidden>Generating locally; this may take a minute…</p>
       </form>
       {% if draft %}<div class="draft-editor"><p class="hint">Draft {{ draft.draft_id }} · {{ draft.status|capitalize }} · {{ draft.model }} · {{ draft.created_at[:16] }}</p>
-        <form action="{{ url_for('save_draft_edit', lead_id=lead.organization_id, draft_id=draft.draft_id) }}" method="post">
+        <form action="{{ url_for('save_draft_edit', lead_id=lead.organization_id, draft_id=draft.draft_id, **list_state) }}" method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <label for="draft-subject">Subject</label><input id="draft-subject" name="subject" maxlength="200" required value="{{ draft.edited_subject if draft.edited_subject is not none else draft.generated_subject }}">
           <label for="draft-body">Email body</label><textarea id="draft-body" name="body" maxlength="4000" rows="12" required>{{ draft.edited_body if draft.edited_body is not none else draft.generated_body }}</textarea>
@@ -36,7 +50,7 @@
         <p class="hint"><strong>Personalization basis:</strong> {{ draft.personalization_basis }}</p>
         {% if warnings %}<p class="hint"><strong>Model warnings:</strong> {{ warnings|join('; ') }}</p>{% endif %}
       </div>{% endif %}
-      {% if drafts %}<div class="draft-history"><h3>Saved drafts</h3>{% for item in drafts %}<p><a href="{{ url_for('detail', lead_id=lead.organization_id, draft=item.draft_id) }}#outreach">{{ item.created_at[:16] }} · {{ objectives[item.objective][0] }} · {{ item.status }}</a></p>{% endfor %}</div>{% endif %}
+      {% if drafts %}<div class="draft-history"><h3>Saved drafts</h3>{% for item in drafts %}<p><a href="{{ url_for('detail', lead_id=lead.organization_id, draft=item.draft_id, **list_state) }}#outreach">{{ item.created_at[:16] }} · {{ objectives[item.objective][0] }} · {{ item.status }}</a></p>{% endfor %}</div>{% endif %}
     </section>
   </div>
 </div>

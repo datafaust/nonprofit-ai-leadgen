@@ -109,3 +109,21 @@ def test_unavailable_source_does_not_block_other_source(tmp_path):
     assert results[1][3] is None
     assert stats(db)["organizations"] == 1
     db.close()
+
+
+def test_category_export_and_cli(tmp_path, capsys):
+    from nonprofit_leadgen.cli import main
+    path = tmp_path / 'categories.db'
+    with connect(path) as db:
+        save(db, [normalize(womens(education='Y', health='Y'), WOMENS),
+                  normalize(community(organization_name='Other Aid', **{':id': 'other'}), COMMUNITY)])
+        output = tmp_path / 'education.csv'
+        assert export_csv(db, output, 'Queens', ' education ') == 1
+        with output.open(newline='') as stream:
+            assert next(csv.DictReader(stream))['category'] == 'Education, Health'
+        assert export_csv(db, output, category='Housing') == 0
+        for category in ('Educ', "' OR 1=1 --", 'x' * 101):
+            with pytest.raises(ValueError, match='unknown category'):
+                export_csv(db, output, category=category)
+    assert main(['--db', str(path), 'export', '--category', 'Health', '--output', str(output)]) == 0
+    assert 'Exported 1 organizations' in capsys.readouterr().out

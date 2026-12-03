@@ -3,6 +3,7 @@ import csv
 import re
 from pathlib import Path
 
+from .categories import CATEGORY_FILTER, normalize_category
 from .normalize import BOROUGHS
 
 EXPORT_FIELDS = ("organization_id", "name", "description", "borough", "street_address", "city", "state", "zip_code", "website", "email", "phone", "category", "data_source", "source_record_id", "source_url", "last_updated", "date_ingested", "contact_verification_status", "lead_qualification_status")
@@ -14,7 +15,8 @@ def safe_cell(value):
     value = str(value)
     return "'" + value if FORMULA.match(value) else value
 
-def export_csv(db, output, borough=None):
+def export_csv(db, output, borough=None, category=None):
+    category = normalize_category(category)
     if borough:
         borough = BOROUGHS.get(borough.casefold())
         if not borough:
@@ -23,10 +25,15 @@ def export_csv(db, output, borough=None):
                       GROUP_CONCAT(s.source_record_id, ';') AS source_record_id,
                       GROUP_CONCAT(s.source_url, ';') AS source_url
                FROM organizations o JOIN source_records s USING(organization_id)"""
-    params = ()
+    filters, params = [], []
     if borough:
-        query += " WHERE o.borough=?"
-        params = (borough,)
+        filters.append("o.borough=?")
+        params.append(borough)
+    if category:
+        filters.append(CATEGORY_FILTER)
+        params.append(category)
+    if filters:
+        query += " WHERE " + " AND ".join(filters)
     query += " GROUP BY o.organization_id ORDER BY o.name, o.organization_id"
     rows = db.execute(query, params)
     output = Path(output)

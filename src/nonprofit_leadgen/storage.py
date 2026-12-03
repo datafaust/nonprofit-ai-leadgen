@@ -60,6 +60,13 @@ def connect(path="data/nonprofits.db"):
       personalization_basis TEXT NOT NULL, warnings_json TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'generated' CHECK (status IN ('generated', 'edited'))
     );
+    CREATE TABLE IF NOT EXISTS email_contacts (
+      contact_id INTEGER PRIMARY KEY,
+      organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+      sent_at TEXT NOT NULL,
+      recorded_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_email_contacts_org ON email_contacts(organization_id, sent_at DESC);
     CREATE INDEX IF NOT EXISTS idx_source_org ON source_records(organization_id);
     CREATE INDEX IF NOT EXISTS idx_org_borough ON organizations(borough);
     CREATE INDEX IF NOT EXISTS idx_website_checks ON website_checks(organization_id, claimed_url, check_id DESC);
@@ -73,6 +80,13 @@ def connect(path="data/nonprofits.db"):
         db.execute("ALTER TABLE source_records ADD COLUMN claimed_website TEXT")
     db.commit()
     return db
+
+
+def record_email_contact(db, organization_id, sent_at):
+    """Record an operator-reported local wall time; never send email."""
+    with db:
+        db.execute("""INSERT INTO email_contacts (organization_id, sent_at, recorded_at)
+            VALUES (?, ?, ?)""", (organization_id, sent_at, datetime.now(timezone.utc).isoformat()))
 
 
 def save_outreach_draft(db, organization_id, objective, tone, length, model, result):
