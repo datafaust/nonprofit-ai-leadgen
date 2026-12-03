@@ -236,7 +236,7 @@ def test_draft_actions_preserve_return_state(app, monkeypatch):
     page = client.get(response.location)
     parser = Actions()
     parser.feed(page.data.decode())
-    assert len(parser.urls) == 4  # Contact form, draft forms, and draft history link.
+    assert len(parser.urls) == 5  # Enrollment, contact, draft forms, and draft history link.
     for url in parser.urls:
         assert_state(url)
     edited = client.post(next(url for url in parser.urls if "/edit" in url), data={"csrf_token": data["csrf_token"], "subject": "Edited", "body": "Edited body"})

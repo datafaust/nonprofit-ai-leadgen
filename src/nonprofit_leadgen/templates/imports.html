@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block title %}Local import review{% endblock %}
+{% block content %}<h1>Import results and review issues</h1><p><a href="{{ url_for('index') }}">Back to leads</a></p><p>Latest 20 runs and 200 issues. All review data remains local. Use import-results in the CLI for aggregate totals. Issue data is untrusted source text.</p>
+{% for run in runs %}<section class="panel"><h2>{{ run.source }} · {{ run.imported_at }}</h2><pre>{{ run.summary_json }}</pre></section>{% endfor %}
+{% for issue in issues %}<details><summary>{{ issue.source }} · {{ issue.reason }} · {{ issue.recorded_at }}</summary><p>Source identity: {{ issue.source_record_id }}</p><pre>{{ issue.details_json }}</pre></details>{% endfor %}{% endblock %}

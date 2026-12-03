@@ -1,0 +1,102 @@
+[
+  {
+    "campaign_id": "business_paid",
+    "version": 1,
+    "name": "Private business \u2014 paid technical services",
+    "services": [
+      "Custom software development",
+      "AI solutions and integrations",
+      "Business process automation",
+      "Document intelligence",
+      "RAG",
+      "Backend/API integrations",
+      "Data engineering",
+      "Analytics"
+    ],
+    "qualification": null,
+    "research": null,
+    "opportunities": null,
+    "outreach": null,
+    "daily_quota": null
+  },
+  {
+    "campaign_id": "nonprofit_paid",
+    "version": 1,
+    "name": "Nonprofit \u2014 paid technical services",
+    "services": [
+      "Custom software development",
+      "AI solutions and integrations",
+      "Business process automation",
+      "Document intelligence",
+      "RAG",
+      "Backend/API integrations",
+      "Data engineering",
+      "Analytics"
+    ],
+    "qualification": null,
+    "research": null,
+    "opportunities": null,
+    "outreach": null,
+    "daily_quota": null
+  },
+  {
+    "campaign_id": "nonprofit_pro_bono",
+    "version": 1,
+    "name": "Nonprofit \u2014 pro bono and portfolio development",
+    "services": [
+      "Custom software development",
+      "AI solutions and integrations",
+      "Business process automation",
+      "Document intelligence",
+      "RAG",
+      "Backend/API integrations",
+      "Data engineering",
+      "Analytics"
+    ],
+    "qualification": null,
+    "research": null,
+    "opportunities": null,
+    "outreach": null,
+    "daily_quota": null
+  },
+  {
+    "campaign_id": "subcontracting",
+    "version": 1,
+    "name": "Subcontracting and commercial partnerships",
+    "services": [
+      "Custom software development",
+      "AI solutions and integrations",
+      "Business process automation",
+      "Document intelligence",
+      "RAG",
+      "Backend/API integrations",
+      "Data engineering",
+      "Analytics"
+    ],
+    "qualification": null,
+    "research": null,
+    "opportunities": null,
+    "outreach": null,
+    "daily_quota": null
+  },
+  {
+    "campaign_id": "warm_referrals",
+    "version": 1,
+    "name": "Warm outreach and referrals",
+    "services": [
+      "Custom software development",
+      "AI solutions and integrations",
+      "Business process automation",
+      "Document intelligence",
+      "RAG",
+      "Backend/API integrations",
+      "Data engineering",
+      "Analytics"
+    ],
+    "qualification": null,
+    "research": null,
+    "opportunities": null,
+    "outreach": null,
+    "daily_quota": null
+  }
+]

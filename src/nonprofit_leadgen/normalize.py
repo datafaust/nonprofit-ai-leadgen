@@ -46,6 +46,12 @@ def phone(value):
 def borough(value):
     return BOROUGHS.get((clean(value, 50) or "").casefold())
 
+def identity_key(name, street, zipcode):
+    """Exact name/address/ZIP only; absent identity fields never match."""
+    fields = [clean(name,300), clean(street,300), zip_code(zipcode)]
+    return hashlib.sha256('|'.join(v.casefold() for v in fields).encode()).hexdigest() if all(fields) else None
+
+
 def normalize(row: dict, source: Source):
     if source.key == "community_based":
         name = clean(row.get("organization_name"), 300)
@@ -81,7 +87,7 @@ def normalize(row: dict, source: Source):
         return None
     result["source_record_id"] = source_id
     # Cross-source merging requires matching name, street and ZIP. Similar names alone never merge.
-    result["match_key"] = hashlib.sha256("|".join((name.casefold(), street.casefold(), zipcode.casefold())).encode()).hexdigest() if street and zipcode else None
+    result["match_key"] = identity_key(name, street, zipcode)
     result["source"] = source.key
     result["source_url"] = source.page_url
     result["contact_verification_status"] = "source_reported" if result["phone"] or result["email"] else "none"

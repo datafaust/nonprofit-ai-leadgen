@@ -1,3 +1,9 @@
+# QTB local business lead foundation
+
+The existing nonprofit application now supports local private-business and curated tracker imports, canonical contacts, campaigns, and preserved outreach history. The operational database remains `data/nonprofits.db`. M1 implementation is complete; operational migration/import deployment is pending.
+
+See [M1 inventory, validation, commands, deployment and rollback](docs/M1.md) and the [living roadmap](PLAN.md). Existing databases require explicit `uv run nonprofit-leadgen --db PATH migrate` after a verified backup; opening the viewer or running an import will not silently migrate legacy data. Rehearse with an isolated restored copy first. Imported leads remain unreviewed, and outreach is always human-reviewed.
+
 # Nonprofit AI Lead Generator
 
 The project provides a local Python CLI for importing two public NYC datasets, normalizing records, storing provenance in SQLite, and exporting safe CSV. A local web viewer displays leads and creates editable outreach drafts with Ollama. Manually invoked commands check website reachability and extract public general contact inboxes. The application does not score leads or send messages.

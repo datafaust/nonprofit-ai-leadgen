@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 
+from .contacts import observe_contact
 from . import website_check as net
 from .storage import connect
 
@@ -204,6 +205,7 @@ def run_batch(db, limit=5, force=False, scanner=None, pause=time.sleep, on_resul
                     ON CONFLICT(organization_id, claimed_url, email) DO UPDATE SET
                     source_url=excluded.source_url, discovered_at=excluded.discovered_at""",
                     (row["organization_id"], row["website"], email, source_url, now))
+                observe_contact(db,row['organization_id'],email,None,None,'website_emails',row['website'],source_url,now,'html_text_or_mailto')
             db.execute("""INSERT INTO website_email_scans
                 (organization_id, claimed_url, scanned_at, status, pages_visited, emails_found)
                 VALUES (?, ?, ?, ?, ?, ?)""", (row["organization_id"], row["website"], now,
