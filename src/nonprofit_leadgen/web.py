@@ -6,11 +6,13 @@ import sqlite3
 from datetime import datetime
 from contextlib import closing
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 from flask import Flask, abort, redirect, render_template, request, url_for
 
+from .campaigns import enroll
 from .categories import CATEGORIES, CATEGORY_FILTER, normalize_category
+from .migrations import read_only as _connect_read_only
 from .normalize import BOROUGHS
 from .outreach import DraftError, LENGTHS, OBJECTIVES, TONES, generate_draft, list_installed_models, preferred_model
 from .storage import connect, edit_outreach_draft, record_email_contact, save_outreach_draft
@@ -19,14 +21,6 @@ PAGE_SIZE = 50
 MAX_QUERY_LENGTH = 100
 WEBSITE_EMAIL_EXISTS = """EXISTS (SELECT 1 FROM website_emails e
     WHERE e.organization_id=o.organization_id AND e.claimed_url=o.website)"""
-
-
-def _connect_read_only(path: Path):
-    uri = f"file:{quote(str(path), safe='/')}?mode=ro"
-    db = sqlite3.connect(uri, uri=True)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA query_only=ON")
-    return db
 
 
 def _like_pattern(value: str) -> str:
@@ -71,14 +65,19 @@ def _list_state():
     page = request.args.get("page", 1, type=int)
     if page < 1 or page > 100_000:
         abort(400)
-    return dict(q=query, borough=borough, category=category, website_status=website_status, email_status=email_status, page=page)
+    extra = {key: request.args.get(key,'').strip() for key in ('organization_type','source','campaign','contacted')}
+    if extra['organization_type'] not in ('','unknown','nonprofit','private_business') or extra['contacted'] not in ('','yes','no'):
+        abort(400)
+    if any(len(extra[key])>64 or any(not (ch.isascii() and (ch.isalnum() or ch=='_')) for ch in extra[key]) for key in ('source','campaign')):
+        abort(400)
+    return dict(**extra, q=query, borough=borough, category=category, website_status=website_status, email_status=email_status, page=page)
 
 
 def create_app(db_path="data/nonprofits.db"):
     path = Path(db_path).expanduser().resolve()
     if not path.is_file():
         raise FileNotFoundError(f"Database not found: {path}. Run 'uv run nonprofit-leadgen ingest' first.")
-    # Idempotent schema initialization adds the draft table to existing local databases.
+    # Existing databases require explicit migration before viewer startup.
     connect(path).close()
     app = Flask(__name__)
     app.jinja_env.filters["website_href"] = _website_href
@@ -132,21 +131,35 @@ def create_app(db_path="data/nonprofits.db"):
             filters.append(WEBSITE_EMAIL_EXISTS)
         elif email_status == "without_email":
             filters.append("NOT " + WEBSITE_EMAIL_EXISTS)
+        if state['organization_type']:
+            filters.append('o.organization_type=?')
+            params.append(state['organization_type'])
+        if state['source']:
+            filters.append('EXISTS (SELECT 1 FROM source_records s WHERE s.organization_id=o.organization_id AND s.source=?)')
+            params.append(state['source'])
+        if state['campaign']:
+            filters.append('EXISTS (SELECT 1 FROM campaign_memberships m WHERE m.organization_id=o.organization_id AND m.campaign_id=?)')
+            params.append(state['campaign'])
+        prior = "(EXISTS (SELECT 1 FROM email_contacts c WHERE c.organization_id=o.organization_id) OR EXISTS (SELECT 1 FROM lead_observations h WHERE h.organization_id=o.organization_id AND h.reported_contacted=1))"
+        if state['contacted']:
+            filters.append(prior if state['contacted']=='yes' else 'NOT '+prior)
         where = " WHERE " + " AND ".join(filters) if filters else ""
         with closing(_connect_read_only(path)) as db:
+            campaign_options=db.execute('SELECT DISTINCT campaign_id FROM campaigns ORDER BY campaign_id').fetchall()
+            source_options=db.execute('SELECT DISTINCT source FROM source_records ORDER BY source').fetchall()
             total = db.execute("SELECT COUNT(*) FROM organizations o" + where, params).fetchone()[0]
             pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
             if page > pages:
                 abort(404)
             rows = db.execute(
-                "SELECT o.organization_id, o.name, o.borough, o.category, o.website, o.phone, o.contact_verification_status, "
+                "SELECT o.organization_type, " + prior + " AS previously_contacted, o.organization_id, o.name, o.borough, o.category, o.website, o.phone, o.contact_verification_status, "
                 "(SELECT MAX(c.sent_at) FROM email_contacts c WHERE c.organization_id=o.organization_id) AS last_contacted_at, "
                 "(SELECT w.status FROM website_checks w WHERE w.organization_id=o.organization_id AND w.claimed_url=o.website ORDER BY w.check_id DESC LIMIT 1) AS website_status, "
                 + WEBSITE_EMAIL_EXISTS + " AS has_website_email "
                 "FROM organizations o" + where + " ORDER BY o.name COLLATE NOCASE, o.organization_id LIMIT ? OFFSET ?",
                 (*params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
             ).fetchall()
-        return render_template("leads.html", leads=rows, total=total, page=page, pages=pages, q=query, borough=borough, boroughs=BOROUGHS.values(), category=state["category"], categories=CATEGORIES, website_status=website_status, email_status=email_status)
+        return render_template("leads.html", state=state, campaign_options=campaign_options, source_options=source_options, leads=rows, total=total, page=page, pages=pages, q=query, borough=borough, boroughs=BOROUGHS.values(), category=state["category"], categories=CATEGORIES, website_status=website_status, email_status=email_status)
 
     def detail_page(lead_id, error=None, form=None, models=None, contact_error=None):
         if len(lead_id) > 64:
@@ -169,6 +182,12 @@ def create_app(db_path="data/nonprofits.db"):
                 (lead_id, lead["website"])).fetchall()
             drafts = db.execute("""SELECT draft_id, objective, tone, length, model, created_at, status
                 FROM outreach_drafts WHERE organization_id=? ORDER BY draft_id DESC LIMIT 30""", (lead_id,)).fetchall()
+            canonical_contacts=db.execute('SELECT c.*,obs.* FROM contacts c JOIN contact_observations obs USING(contact_id) WHERE obs.organization_id=? ORDER BY c.email,c.name',(lead_id,)).fetchall()
+            memberships=db.execute('SELECT * FROM campaign_memberships WHERE organization_id=? ORDER BY campaign_id',(lead_id,)).fetchall()
+            campaign_options=db.execute('SELECT DISTINCT campaign_id FROM campaigns ORDER BY campaign_id').fetchall()
+            observations=db.execute('SELECT * FROM lead_observations WHERE organization_id=? ORDER BY observed_at DESC',(lead_id,)).fetchall()
+            observations=[dict(row, payload=json.loads(row['payload_json'])) for row in observations]
+            issues=db.execute('SELECT reason,source,source_record_id,details_json FROM import_issues WHERE (source,source_record_id) IN (SELECT source,source_record_id FROM source_records WHERE organization_id=?)',(lead_id,)).fetchall()
             selected = request.args.get("draft", type=int)
             draft = db.execute("SELECT * FROM outreach_drafts WHERE draft_id=? AND organization_id=?", (selected, lead_id)).fetchone() if selected else None
             if selected and draft is None:
@@ -182,7 +201,7 @@ def create_app(db_path="data/nonprofits.db"):
                 model_error = str(exc)
         if not models and model_error is None:
             model_error = "No writing models are installed in Ollama. Install one manually, then reload."
-        return render_template("detail.html", lead=lead, sources=sources, checks=checks, website_emails=website_emails,
+        return render_template("detail.html", canonical_contacts=canonical_contacts, memberships=memberships, observations=observations, issues=issues, campaign_options=campaign_options, lead=lead, sources=sources, checks=checks, website_emails=website_emails,
                                drafts=drafts, draft=draft, warnings=json.loads(draft["warnings_json"]) if draft else [],
                                objectives=OBJECTIVES, tones=TONES, lengths=LENGTHS, csrf_token=app.config["DRAFT_CSRF_TOKEN"],
                                models=models, default_model=preferred_model(models), model_error=model_error,
@@ -198,6 +217,25 @@ def create_app(db_path="data/nonprofits.db"):
             abort(403)
         if request.content_length is not None and request.content_length > 12_000:
             abort(413)
+
+    @app.post('/leads/<lead_id>/enroll')
+    def enroll_lead(lead_id):
+        require_csrf()
+        _list_state()
+        try:
+            with closing(connect(path)) as db, db:
+                enroll(db,lead_id,request.form.get('campaign',''))
+        except (ValueError,sqlite3.IntegrityError):
+            abort(400)
+        return redirect(url_for('detail',lead_id=lead_id,**_list_state()),code=303)
+
+    @app.get('/imports')
+    def import_results():
+        with closing(_connect_read_only(path)) as db:
+            runs=db.execute('SELECT * FROM import_runs ORDER BY run_id DESC LIMIT 20').fetchall()
+            # Includes rejected/ambiguous rows that have no canonical organization.
+            issues=db.execute('SELECT * FROM import_issues ORDER BY recorded_at DESC LIMIT 200').fetchall()
+        return render_template('imports.html',runs=runs,issues=issues)
 
     @app.post("/leads/<lead_id>/drafts")
     def create_draft(lead_id):

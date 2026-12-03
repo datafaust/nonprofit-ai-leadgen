@@ -1,4 +1,30 @@
-# Plan
+# QTB business development roadmap
+
+M0 architecture audit: complete. M0.1 repository baseline and database inventory: complete (PR #2). M1 unified business lead foundation: implementation complete; operational deployment pending.
+
+Retain Python, SQLite at data/nonprofits.db, Flask/Jinja, the existing CLI and Ollama. Use simple independently testable functions and plain Python orchestration; design incremental resumable processing when implemented. Future scheduling uses systemd. Keep Procurement Guru and Job Miner separate. No new frameworks, external services, or sending in M1. Human review of outbound communications persists.
+
+| Milestone | Deliverable |
+|---|---|
+| M0 | Architecture audit — complete |
+| M0.1 | Repository baseline and database inventory — complete |
+| M1 | Unified business lead foundation — implementation complete; deployment pending |
+| M2 | Deterministic lead qualification and ranking |
+| M3 | AI assessment and semantic reranking |
+| M4 | Evidence-backed research and contact identification |
+| M4.1 | Conditional LangGraph evaluation against plain Python |
+| M5 | Project opportunity identification and ranking |
+| M6 | Personalized outreach generation and independent QA |
+| M7 | Gmail integration and human review queue |
+| M8 | Nightly automation, scheduling, failure recovery |
+| M9 | Google Sheets synchronization and outreach tracking |
+| M10 | Automated campaign-driven discovery |
+| M11 | Reply tracking, follow-ups, conversion analytics |
+| M12 | Secure remote access and conversational management — future |
+
+This is a living plan, not a commitment to unnecessary features. M1 uses additive ordered transactional migrations, canonical contacts with provenance, configurable versioned campaigns and memberships, and two local source-specific importers. Validate on a verified backup restored to an isolated database; never auto-migrate operational data. Local imports and human-entered values are untrusted data; no network or inference during imports.
+
+## Completed nonprofit functionality (preserved)
 
 Phase 1: CLI → fixed NYC Open Data CSV adapters → bounded HTTPS download → pandas parsing and source-specific normalization → conservative identity matching → SQLite organization and source-record tables → safe CSV export. Dataset cells are untrusted; only the two configured Socrata URLs are fetched. Source-reported contacts are not verified.
 
@@ -13,3 +39,16 @@ Phase 4: local Ollama outreach drafts for individual human review, stored in SQL
 Phase 5: manual email contact tracking implemented in the local viewer: token-protected date/time entry, additive SQLite history with UTC recording timestamps, and latest-contact status on list rows. Sent times are operator-reported local wall times. Reporting and Excel output remain deferred.
 
 Category filtering: the local viewer and CLI CSV export accept the eight source-supported categories. Exact label membership supports multi-category records; an empty filter includes missing categories. Validated category state persists through list/detail/draft navigation. Queries use bound parameters; no new network or inference flow is introduced.
+
+
+## M1 completion and decisions
+
+Implemented ordered transactional schema versions 1–2, explicit legacy migration, verified restrictive SQLite backups, source-indicated organization types with separate unverified legal status, repaired persisted identity keys, canonical contacts/provenance, immutable versioned profiles for five campaigns, membership qualification/rank/workflow state, source-specific Yelp/CSV adapters, dry runs and idempotent source snapshots/history, aggregate import review, viewer filters/details/enrollment, and regression coverage for duplicate headers. Reused normalization, organization persistence, read-only connections, CLI and templates. No new dependencies, integrations, orchestration, automated research or sending.
+
+Actual-source validation on a restored backup: baseline 1,242 organizations; Yelp 36,876 rows; tracker 29 rows. Yelp created 36,797 organizations and matched 67 identities within its source; 12 missing identities were retained as issues. Tracker created 26 and matched 3 Yelp identities. Final isolated database: 38,065 organizations, 3,836 contacts, 36,811 memberships; all 29 tracker histories retained as source-reported prior contact. Repeat imports created zero entities/history/issues. All original UUIDs, source rows, populated facts and website/draft/manual contact history preserved. Integrity `ok`, zero foreign-key errors, original files unchanged by SHA-256. Full suite 126 passed; dependency compatibility, lock and whitespace checks passed. No advisory vulnerability scan was run.
+
+Source-specific ZIP recovery was necessary because Yelp ZIPs were serialized with `.0`; raw values remain available. Exact names/shared domains never merge alone; conflicting addresses prevent name/email merges. Source snapshots preserve ambiguous dates/notes and Procurement Guru references without inventing sent events. Nonprofit type does not establish paid versus pro bono intent: 12 tracker nonprofits remain campaign-unassigned. All memberships begin unreviewed and all contacts remain unverified. Legacy category and qualification fields remain for compatibility; new campaign decisions belong to memberships.
+
+There are 6,726 review issues, including incomplete addresses, weak name overlaps, 12 missing identities, 12 unassigned campaigns, 2 changed source identities and 2 invalid emails. Conservative matching deliberately leaves possible duplicates separate. No automatic merger/conflict resolver was built. Viewer review is capped to the latest 200 issues; all issues remain inspectable locally via SQL. Yelp permissions and collection provenance require review before operational use. Operational migration/import, review and any production-file replacement remain pending operator actions, distinct from implementation completion. Backup retention is manual.
+
+Recommended M2: deterministic, explainable qualification and ranking on versioned campaign memberships; preserve prior-contact holds and operator decisions, handle unknown evidence explicitly, and resolve campaign intent/data review policy first. Defer AI assessment, research, sending, schedules, external sync and framework decisions to their planned milestones. See [M1 report](docs/M1.md) for complete inventory, validation evidence, usage and deployment/rollback instructions.

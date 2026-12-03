@@ -1,5 +1,14 @@
 """Command line entry point."""
 import argparse
+import csv
+import json
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .campaigns import enroll, load_profiles
+from .importers import import_yelp, import_tracker
+from .migrations import version, read_only, backup_database, MIGRATIONS
 import logging
 import re
 
@@ -24,9 +33,71 @@ def main(argv=None):
     exp.add_argument("--borough")
     exp.add_argument("--category", help="Source category, e.g. Education or Arts & Culture")
     exp.add_argument("--output", required=True)
+    migration = sub.add_parser('migrate', help='Explicitly migrate this database, or inspect its version')
+    migration.add_argument('--status', action='store_true')
+    backup = sub.add_parser('backup', help='Verified local SQLite backup (exclusive, mode 0600)')
+    backup.add_argument('--output')
+    for command, default in [('import-yelp','data/imports/businesses.db'),('import-tracker','data/imports/outreach_tracker.csv')]:
+        imp = sub.add_parser(command)
+        imp.add_argument('--source', default=default)
+        imp.add_argument('--dry-run',action='store_true')
+        if command == 'import-tracker':
+            imp.add_argument('--mapping',help='JSON object mapping canonical field names to CSV headers')
+    sub.add_parser('import-results', help='Aggregate import summaries and conflict reasons')
+    campaigns = sub.add_parser('campaigns')
+    campaigns.add_argument('--load', help='Load immutable versioned JSON profiles')
+    enrollment = sub.add_parser('enroll')
+    enrollment.add_argument('--id',required=True,help='Full organization UUID')
+    enrollment.add_argument('--campaign',required=True)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
+    if args.command == 'migrate':
+        if args.status:
+            with read_only(args.db) as db:
+                print(f'Schema version: {version(db)}; available: {len(MIGRATIONS)}')
+        else:
+            with connect(args.db, migrate_existing=True) as db:
+                print(f'Schema version: {version(db)}')
+        return 0
+    if args.command == 'backup':
+        output=args.output or f"data/backups/nonprofits-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')}.db"
+        print(f'Verified backup: {backup_database(args.db,output)}')
+        return 0
     with connect(args.db) as db:
+        if args.command in ('import-yelp','import-tracker'):
+            if Path(args.source).resolve() == Path(args.db).resolve():
+                parser.error('source and destination must differ')
+            try:
+                if args.command == 'import-yelp':
+                    report=import_yelp(db,args.source,args.dry_run)
+                else:
+                    mapping=json.loads(Path(args.mapping).read_text()) if args.mapping else None
+                    report=import_tracker(db,args.source,args.dry_run,mapping)
+            except (ValueError, UnicodeError, sqlite3.Error, csv.Error, OSError) as exc:
+                # Avoid leaking source data through parser exceptions.
+                parser.error(f'import failed ({type(exc).__name__}); transaction rolled back')
+            print(json.dumps(dict(dry_run=args.dry_run,**report),sort_keys=True))
+            return 0
+        if args.command == 'import-results':
+            for row in db.execute('SELECT run_id,source,imported_at,summary_json FROM import_runs ORDER BY run_id DESC LIMIT 20'):
+                print(json.dumps(dict(row)))
+            print('Review issues: '+json.dumps(dict(db.execute('SELECT reason,COUNT(*) FROM import_issues GROUP BY reason'))))
+            return 0
+        if args.command == 'campaigns':
+            with db:
+                if args.load:
+                    load_profiles(db,args.load)
+            for row in db.execute('SELECT campaign_id,version FROM campaigns ORDER BY campaign_id,version'):
+                print(f'{row[0]} v{row[1]}')
+            return 0
+        if args.command == 'enroll':
+            try:
+                with db:
+                    count=enroll(db,args.id,args.campaign)
+            except (ValueError,sqlite3.IntegrityError):
+                parser.error('unknown organization or campaign')
+            print(f'Created {count} membership(s); qualification remains unreviewed')
+            return 0
         if args.command == "ingest":
             results = ingest_all(db)
             for source, count, skipped, error in results:

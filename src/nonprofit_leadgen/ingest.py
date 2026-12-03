@@ -1,4 +1,5 @@
 """Dataset download, parse, validate, and normalize."""
+import csv
 import io
 import logging
 
@@ -16,8 +17,11 @@ class SourceError(Exception):
 
 def parse_source(data: bytes, source):
     try:
+        header = next(csv.reader(io.StringIO(data.decode('utf-8-sig')), strict=True), [])
+        if len(header) != len(set(header)):
+            raise SourceError("duplicate CSV columns")
         frame = pd.read_csv(io.BytesIO(data), dtype=str, keep_default_na=False, on_bad_lines="error", encoding="utf-8-sig")
-    except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeError, ValueError) as exc:
+    except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeError, ValueError, csv.Error) as exc:
         raise SourceError("invalid CSV") from exc
     if len(frame) >= 50_000:
         raise SourceError("source reached API row limit; pagination required")

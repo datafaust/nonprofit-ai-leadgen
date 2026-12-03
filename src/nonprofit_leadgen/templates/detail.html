@@ -6,6 +6,18 @@
 <section class="detail-header"><p class="eyebrow">Organization detail</p><h1>{{ lead.name }}</h1><p class="subtle">{{ lead.category or 'Category not listed' }}{% if lead.borough %} · {{ lead.borough }}{% endif %}</p></section>
 <div class="detail-grid">
   <div class="main-column">
+    <section class="panel"><h2>Campaigns and organization identity</h2>
+      <p>Source-indicated type: {{ lead.organization_type|replace('_',' ') }} · Legal status: {{ lead.legal_status }}</p>
+      {% for item in memberships %}<p>{{ item.campaign_id }} v{{ item.profile_version }} · {{ item.qualification_status }} · {{ item.workflow_state }} · Rank: {{ item.ranking if item.ranking is not none else 'Not ranked' }}</p>{% else %}<p>No campaign assigned.</p>{% endfor %}
+      <form method="post" action="{{ url_for('enroll_lead',lead_id=lead.organization_id,**list_state) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Enroll in campaign<select name="campaign">{% for item in campaign_options %}<option value="{{ item.campaign_id }}">{{ item.campaign_id }}</option>{% endfor %}</select></label><button type="submit">Enroll for review</button></form>
+    </section>
+    <section class="panel"><h2>Canonical contacts and provenance</h2>
+      {% for item in canonical_contacts %}<div class="source-record"><strong>{{ item.email or item.name }}</strong><p>{{ item.reported_name or '' }} · {{ item.reported_role or '' }} · {{ item.verification_status }}</p><p>{{ item.source }} · {{ item.extraction_method }} · {{ item.observed_at }}</p><p>{{ website_link(item.source_url) }}</p></div>{% else %}<p>No canonical contacts.</p>{% endfor %}
+    </section>
+    <section class="panel"><h2>Source-reported history and notes</h2><p class="hint">Dates and outcomes below are source claims, not confirmed sent-message events. Prior contact applies across campaigns.</p>
+      {% for item in observations %}<details><summary>{{ item.source }} · {{ item.observed_at }}{% if item.reported_contacted %} · Previously contacted (source-reported){% endif %}</summary><dl>{% for key,value in item.payload.items() %}{% if value %}<dt>{{ key }}</dt><dd class="break-word">{{ value }}</dd>{% endif %}{% endfor %}</dl></details>{% else %}<p>No imported history.</p>{% endfor %}
+      {% for issue in issues %}<p>Review: {{ issue.reason }} ({{ issue.source }})</p>{% endfor %}
+    </section>
     <section class="panel"><h2>About</h2><p class="description">{{ lead.description or 'No description provided by the source.' }}</p></section>
     <section class="panel"><h2>Source records</h2><p class="hint">These are dataset claims, not independent verification.</p>
       {% for source in sources %}<div class="source-record"><strong>{{ source.source|replace('_', ' ')|title }}</strong><dl><dt>Record ID</dt><dd>{{ source.source_record_id }}</dd><dt>Claimed website</dt><dd>{{ website_link(source.claimed_website) }}</dd><dt>Source page</dt><dd>{{ website_link(source.source_url) }}</dd><dt>Imported</dt><dd>{{ source.extracted_at[:10] }}</dd><dt>Method</dt><dd>{{ source.extraction_method }}</dd></dl></div>{% endfor %}
@@ -13,7 +25,7 @@
   </div>
   <div class="side-column">
     <section class="panel action-panel" id="contact-history"><h2>Email contact history</h2>
-      {% if contacts %}<p><strong>Contacted</strong> · {{ contacts[0].sent_at|replace('T', ' ') }}</p>{% else %}<p>Not contacted</p>{% endif %}
+      {% if contacts %}<p><strong>Contacted</strong> · {{ contacts[0].sent_at|replace('T', ' ') }}</p>{% elif observations|selectattr('reported_contacted')|list %}<p>Previously contacted (source-reported); review history.</p>{% else %}<p>Not contacted (no history recorded)</p>{% endif %}
       <p class="hint">Record an email you already sent. Use the local date and time when you sent it. This only saves a record.</p>
       <button type="button" id="record-contact-button" aria-expanded="{{ 'true' if contact_error else 'false' }}" aria-controls="record-contact-form">Record sent email</button>
       {% if contact_error %}<p class="form-error" role="alert">{{ contact_error }}</p>{% endif %}
