@@ -10,7 +10,7 @@ Retain Python, SQLite at data/nonprofits.db, Flask/Jinja, the existing CLI and O
 | M0.1 | Repository baseline and database inventory — complete |
 | M1 | Unified business lead foundation — complete, deployed locally |
 | M1.1 | Dynamic organization category filtering — merged; runtime deployment unverified |
-| M2 | Deterministic qualification, category prioritization and research queue |
+| M2 | Deterministic qualification, category prioritization and research queue — implemented, PR #5 open; deployment pending |
 | M2.1 | Census economic and geographic enrichment, optional economic prioritization |
 | M3 | Organization research and evidence gathering |
 | M4 | AI business fit assessment and contact discovery |
@@ -88,4 +88,4 @@ Verified isolated inventory: 38,065 organizations; 36,811 memberships evaluated;
 
 Ranked top 100 contains only accounting/insurance. Minimum B- industry diversification yields 11 industries at 9–10 candidates each; a six-industry reserved 30 yields five each in accounting, insurance, legal, construction, logistics and veterinary. Unrestricted diversity includes low-priority/unclassified records, so filters/allocations matter. These are exploratory hypotheses, not commercial predictions. See [M2 report](docs/M2.md) for exact execution times, distributions, tests, commands, security review and rollback.
 
-Validation: focused 30 passed (1.59 s); full suite 180 passed (8.50 s); dependency compatibility, lock and whitespace checks passed. M2 implementation is prepared for an unmerged PR; operational deployment remains pending review/merge and a fresh verified rehearsal/backup. M1/M1.1 are merged; M1 data deployment is documented/confirmed, M1.1 runtime deployment is unverified. M2.1 should prioritize release-provenance geographic ZIP/ZCTA/county coverage and ACS/ZBP context, limited justified NAICS mappings and optional secondary economic ranking after geography. Defer tract/block-group/NTA/IRS/HUD. Resolve source permissions, campaign intent and identity/prior-contact review before future operational research.
+Validation: focused 30 passed (1.59 s); full suite 180 passed (8.50 s); dependency compatibility, lock and whitespace checks passed. M2 implementation is committed on `feature/m2-qualification-research-queue` (`0a7632c`) and open in unmerged [PR #5](https://github.com/datafaust/nonprofit-ai-leadgen/pull/5); operational deployment remains pending review/merge and a fresh verified rehearsal/backup. M1/M1.1 are merged; M1 data deployment is documented/confirmed, M1.1 runtime deployment is unverified. M2.1 should prioritize release-provenance geographic ZIP/ZCTA/county coverage and ACS/ZBP context, limited justified NAICS mappings and optional secondary economic ranking after geography. Defer tract/block-group/NTA/IRS/HUD. Resolve source permissions, campaign intent and identity/prior-contact review before future operational research.
