@@ -53,6 +53,7 @@ lock and whitespace checks passed. Operational schema 2 and all three fingerprin
 unchanged; isolated schema 6, integrity ok, zero FK errors; all 20 non-research tables
 and every stored column of Runs 1/2 unchanged against verified backup. PR #7 stays
 open/unmerged on the existing branch; user `.gitignore` edit remains uncommitted.
+Implementation/investigation delivery: `b5e33083874a544c22ccf185573d548bb97b4422`; see PR #7 and the report.
 
 M0/M0.1 architecture and baseline are complete. M1 is merged and deployed locally. M1.1, M2 and M2.1 are merged (PRs #4, #5 and #6). Main/origin matched `48b34dc` at M3 start on 2026-12-04. Operational read-only verification: schema 2, 38,065 organizations, 36,811 campaign memberships; M2/M2.1 remain undeployed and no viewer process was found. Historical deployment statements below describe their milestone-time observations; this paragraph is the current status.
 
