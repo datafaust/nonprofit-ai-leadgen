@@ -1,0 +1,358 @@
+{
+  "version": 1,
+  "aliases": {
+    "plumber": "plumbing company",
+    "auto repair": "car repair shop",
+    "janitorial service": "cleaning service",
+    "mortuary": "funeral home"
+  },
+  "categories": {
+    "accounting firm": {
+      "group": "Accounting and financial services",
+      "priority": "A+",
+      "rationale": "Document processing, reconciliation and reporting"
+    },
+    "insurance agency": {
+      "group": "Insurance",
+      "priority": "A+",
+      "rationale": "Applications, renewals and administration"
+    },
+    "law office": {
+      "group": "Legal services",
+      "priority": "A",
+      "rationale": "Documents, intake and internal workflows"
+    },
+    "construction company": {
+      "group": "Construction and trades",
+      "priority": "A",
+      "rationale": "Estimates, invoicing, coordination and reporting"
+    },
+    "consulting firm": {
+      "group": "Technology and consulting",
+      "priority": "A",
+      "rationale": "Productivity and commercial partnerships"
+    },
+    "warehouse": {
+      "group": "Logistics and warehousing",
+      "priority": "A",
+      "rationale": "Operational reporting and paperwork; freight activity not inferred from warehousing"
+    },
+    "trucking company": {
+      "group": "Logistics and warehousing",
+      "priority": "A",
+      "rationale": "Operational reporting and paperwork; freight activity not inferred from warehousing"
+    },
+    "real estate agency": {
+      "group": "Real estate and property services",
+      "priority": "B+",
+      "rationale": "Administration; property management requires verification"
+    },
+    "veterinarian": {
+      "group": "Veterinary services",
+      "priority": "B+",
+      "rationale": "Intake, scheduling and administration"
+    },
+    "dental office": {
+      "group": "Healthcare",
+      "priority": "B+",
+      "rationale": "Repetitive administration; regulatory and specialized software constraints"
+    },
+    "medical clinic": {
+      "group": "Healthcare",
+      "priority": "B+",
+      "rationale": "Repetitive administration; regulatory and specialized software constraints"
+    },
+    "clinic": {
+      "group": "Healthcare",
+      "priority": "B+",
+      "rationale": "Repetitive administration; regulatory and specialized software constraints"
+    },
+    "urgent care": {
+      "group": "Healthcare",
+      "priority": "B+",
+      "rationale": "Repetitive administration; regulatory and specialized software constraints"
+    },
+    "private school": {
+      "group": "Education and childcare",
+      "priority": "B+",
+      "rationale": "Administrative documents and reporting"
+    },
+    "security services": {
+      "group": "Workforce services",
+      "priority": "B+",
+      "rationale": "Scheduling, incident reporting and workforce coordination"
+    },
+    "it services": {
+      "group": "Technology and consulting",
+      "priority": "B",
+      "rationale": "Integrations/reporting; IT may have stronger partnership fit"
+    },
+    "marketing agency": {
+      "group": "Technology and consulting",
+      "priority": "B",
+      "rationale": "Integrations/reporting; IT may have stronger partnership fit"
+    },
+    "cleaning service": {
+      "group": "Workforce services",
+      "priority": "B",
+      "rationale": "Scheduling, invoicing and workforce coordination"
+    },
+    "daycare center": {
+      "group": "Education and childcare",
+      "priority": "B",
+      "rationale": "Administrative workflows; uncertain budgets"
+    },
+    "plumbing company": {
+      "group": "Construction and trades",
+      "priority": "B-",
+      "rationale": "Scheduling, estimates and dispatch"
+    },
+    "car repair shop": {
+      "group": "Vehicle services",
+      "priority": "C",
+      "rationale": "Vertical software and uncertain engagement economics"
+    },
+    "restaurant": {
+      "group": "Hospitality",
+      "priority": "C",
+      "rationale": "Lower initial commercial priority"
+    },
+    "cafe": {
+      "group": "Hospitality",
+      "priority": "C",
+      "rationale": "Lower initial commercial priority"
+    },
+    "bistro": {
+      "group": "Hospitality",
+      "priority": "C",
+      "rationale": "Lower initial commercial priority"
+    },
+    "diner": {
+      "group": "Hospitality",
+      "priority": "C",
+      "rationale": "Lower initial commercial priority"
+    },
+    "eatery": {
+      "group": "Hospitality",
+      "priority": "C",
+      "rationale": "Lower initial commercial priority"
+    },
+    "food truck": {
+      "group": "Hospitality",
+      "priority": "C",
+      "rationale": "Lower initial commercial priority"
+    },
+    "mobile food vendor": {
+      "group": "Hospitality",
+      "priority": "C",
+      "rationale": "Lower initial commercial priority"
+    },
+    "street food": {
+      "group": "Hospitality",
+      "priority": "C",
+      "rationale": "Lower initial commercial priority"
+    },
+    "motorcycle association": {
+      "group": "Clubs",
+      "priority": "D",
+      "rationale": "Limited initial paid-services relevance"
+    },
+    "motorcycle club": {
+      "group": "Clubs",
+      "priority": "D",
+      "rationale": "Limited initial paid-services relevance"
+    },
+    "motorcycle group": {
+      "group": "Clubs",
+      "priority": "D",
+      "rationale": "Limited initial paid-services relevance"
+    },
+    "riders club": {
+      "group": "Clubs",
+      "priority": "D",
+      "rationale": "Limited initial paid-services relevance"
+    },
+    "riding club": {
+      "group": "Clubs",
+      "priority": "D",
+      "rationale": "Limited initial paid-services relevance"
+    },
+    "aging": {
+      "group": "Arts and community organizations",
+      "priority": "Unclassified",
+      "rationale": "No established campaign hypothesis"
+    },
+    "arts & culture": {
+      "group": "Arts and community organizations",
+      "priority": "Unclassified",
+      "rationale": "No established campaign hypothesis"
+    },
+    "housing": {
+      "group": "Arts and community organizations",
+      "priority": "Unclassified",
+      "rationale": "No established campaign hypothesis"
+    },
+    "immigration": {
+      "group": "Arts and community organizations",
+      "priority": "Unclassified",
+      "rationale": "No established campaign hypothesis"
+    },
+    "youth services": {
+      "group": "Arts and community organizations",
+      "priority": "Unclassified",
+      "rationale": "No established campaign hypothesis"
+    },
+    "nonprofit organization": {
+      "group": "Arts and community organizations",
+      "priority": "Unclassified",
+      "rationale": "No established campaign hypothesis"
+    },
+    "church": {
+      "group": "Arts and community organizations",
+      "priority": "Unclassified",
+      "rationale": "No established campaign hypothesis"
+    },
+    "art gallery": {
+      "group": "Arts and community organizations",
+      "priority": "Unclassified",
+      "rationale": "No established campaign hypothesis"
+    },
+    "art studio": {
+      "group": "Arts and community organizations",
+      "priority": "Unclassified",
+      "rationale": "No established campaign hypothesis"
+    },
+    "education": {
+      "group": "Education and childcare",
+      "priority": "Unclassified",
+      "rationale": "No established nonprofit category priority"
+    },
+    "health": {
+      "group": "Healthcare",
+      "priority": "Unclassified",
+      "rationale": "Related industry; no established category priority"
+    },
+    "chiropractor": {
+      "group": "Healthcare",
+      "priority": "Unclassified",
+      "rationale": "Related industry; no established category priority"
+    },
+    "drug treatment center": {
+      "group": "Healthcare",
+      "priority": "Unclassified",
+      "rationale": "Related industry; no established category priority"
+    },
+    "physical therapy": {
+      "group": "Healthcare",
+      "priority": "Unclassified",
+      "rationale": "Related industry; no established category priority"
+    },
+    "legal services": {
+      "group": "Legal services",
+      "priority": "Unclassified",
+      "rationale": "Source nonprofit label; not equivalent to law office"
+    },
+    "electrical contractor": {
+      "group": "Construction and trades",
+      "priority": "Unclassified",
+      "rationale": "Related industry; no established category priority"
+    },
+    "fire alarm systems": {
+      "group": "Construction and trades",
+      "priority": "Unclassified",
+      "rationale": "Related industry; no established category priority"
+    },
+    "funeral home": {
+      "group": "Personal services",
+      "priority": "Unclassified",
+      "rationale": "No established category priority"
+    }
+  },
+  "geography": {
+    "localities": {
+      "queens": "Queens",
+      "brooklyn": "Brooklyn",
+      "bronx": "Bronx",
+      "manhattan": "Manhattan",
+      "staten island": "Staten Island",
+      "new york city": "NYC",
+      "new york": "NYC",
+      "nassau county": "Nassau",
+      "suffolk county": "Suffolk"
+    },
+    "preference": [
+      "Queens",
+      "Brooklyn",
+      "Manhattan",
+      "Bronx",
+      "Staten Island",
+      "NYC",
+      "Nassau",
+      "Suffolk"
+    ],
+    "targets": [
+      "Queens",
+      "Brooklyn",
+      "Manhattan",
+      "Bronx",
+      "Staten Island",
+      "NYC",
+      "Nassau",
+      "Suffolk"
+    ],
+    "exclude_outside": false
+  },
+  "source_permissions": {
+    "yelp": "unresolved"
+  },
+  "stale_days": 365,
+  "campaigns": {
+    "business_paid": {
+      "types": [
+        "private_business"
+      ],
+      "priorities": {},
+      "use_business_priorities": true,
+      "require_relationship": false,
+      "description_first": false
+    },
+    "nonprofit_paid": {
+      "types": [
+        "nonprofit"
+      ],
+      "priorities": {},
+      "use_business_priorities": false,
+      "require_relationship": false,
+      "description_first": true
+    },
+    "nonprofit_pro_bono": {
+      "types": [
+        "nonprofit"
+      ],
+      "priorities": {},
+      "use_business_priorities": false,
+      "require_relationship": false,
+      "description_first": true
+    },
+    "subcontracting": {
+      "types": [
+        "private_business"
+      ],
+      "priorities": {
+        "it services": "A+",
+        "consulting firm": "A+",
+        "marketing agency": "A"
+      },
+      "use_business_priorities": false,
+      "require_relationship": false,
+      "description_first": false
+    },
+    "warm_referrals": {
+      "types": [],
+      "priorities": {},
+      "use_business_priorities": false,
+      "require_relationship": true,
+      "description_first": false
+    }
+  }
+}

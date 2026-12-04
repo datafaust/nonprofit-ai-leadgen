@@ -3,13 +3,14 @@ import hmac
 import json
 import secrets
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from flask import Flask, abort, current_app, g, redirect, render_template, request, url_for
 
+from .qualification import OUTCOMES, PRIORITIES, load_config, rank_campaign, select_batch, set_override, suppress, validate_config
 from .campaigns import enroll
 from .categories import UNCATEGORIZED, category_counts_by_type, category_filter, normalize_category
 from .migrations import read_only as _connect_read_only
@@ -94,12 +95,12 @@ def create_app(db_path="data/nonprofits.db"):
 
     @app.before_request
     def validate_navigation():
-        if request.endpoint in ("index", "detail", "create_draft", "save_draft_edit", "record_contact"):
+        if request.endpoint in ("index", "detail", "create_draft", "save_draft_edit", "record_contact", "qualification_override"):
             _list_state()
 
     @app.context_processor
     def navigation_context():
-        state = _list_state() if request.endpoint in ("index", "detail", "create_draft", "save_draft_edit", "record_contact") else {}
+        state = _list_state() if request.endpoint in ("index", "detail", "create_draft", "save_draft_edit", "record_contact", "qualification_override") else {}
         # Do not propagate arbitrary parameters or accept a user-supplied destination.
         state = {key: value for key, value in state.items() if value and not (key == "page" and value == 1)}
         return dict(list_state=state, results_url=url_for("index", **state))
@@ -112,6 +113,74 @@ def create_app(db_path="data/nonprofits.db"):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    @app.get('/research')
+    def research():
+        # Read-only live preview: reapply current holds even if a stored rank is stale.
+        campaign=request.args.get('campaign','business_paid')
+        evaluation=request.args.get('date',date.today().isoformat())
+        try:
+            page=int(request.args.get('page','1'))
+            limit=int(request.args.get('limit','30'))
+            ready=int(request.args.get('readiness','0'))
+            if not 1<=page<=100000 or not 0<=ready<=3:
+                raise ValueError()
+            with closing(_connect_read_only(path)) as db:
+                config=load_config()
+                profile=db.execute('SELECT profile_json FROM campaigns WHERE campaign_id=? ORDER BY version DESC LIMIT 1',(campaign,)).fetchone()
+                if profile:
+                    revision=(json.loads(profile[0])['qualification'] or {}).get('ranking_config_version')
+                    if revision:
+                        stored=db.execute('SELECT config_json FROM ranking_configurations WHERE version=?',(revision,)).fetchone()
+                        if not stored:
+                            raise ValueError()
+                        config=json.loads(stored[0]); validate_config(config)
+                rows,_=rank_campaign(db,campaign,config,evaluation)
+                names=dict(db.execute('SELECT organization_id,name FROM organizations'))
+            eligibility=request.args.get('eligibility','')
+            priority=request.args.get('priority','')
+            market=request.args.get('geography','')
+            category=request.args.get('category','')
+            industry=request.args.get('industry','')
+            order=request.args.get('sort','rank')
+            if eligibility not in ('',*OUTCOMES) or priority not in ('',*PRIORITIES) or order not in ('rank','category','geography','readiness') or any(len(v)>300 for v in (market,category,industry)):
+                raise ValueError()
+            markets=sorted({r['geography'] for r in rows})
+            industries=sorted({r['industry'] for r in rows})
+            categories=sorted({c for r in rows for c in r['categories']})
+            if request.args.get('batch')=='yes':
+                rows=[r for r in rows if r['research_readiness']>=ready]
+                rows=select_batch(rows,limit=limit,category=category or None,industry=industry or None,geography=market or None,minimum=priority or None,diversify=request.args.get('diversify')=='yes')
+            else:
+                rows=[r for r in rows if (not eligibility or r['eligibility']==eligibility) and (not priority or r['priority']==priority) and (not market or r['geography']==market) and (not category or category in r['categories']) and (not industry or industry==r['industry']) and r['research_readiness']>=ready]
+            if order=='geography':
+                rows.sort(key=lambda r:(r['geography'],r['rank']))
+            elif order=='readiness':
+                rows.sort(key=lambda r:(-r['research_readiness'],r['rank']))
+            elif order=='category':
+                rows.sort(key=lambda r:(PRIORITIES.index(r['priority']),r['rank']))
+            total=len(rows); pages=max(1,(total+PAGE_SIZE-1)//PAGE_SIZE)
+            if page>pages:
+                abort(404)
+            state=request.args.to_dict(); state.pop('page',None)
+            for r in rows[(page-1)*PAGE_SIZE:page*PAGE_SIZE]:
+                r['name']=names[r['organization_id']]
+            return render_template('research.html',rows=rows[(page-1)*PAGE_SIZE:page*PAGE_SIZE],total=total,page=page,pages=pages,state=state,campaign=campaign,evaluation=evaluation,priorities=PRIORITIES,outcomes=OUTCOMES,markets=markets,industries=industries,categories=categories,config_version=config['version'])
+        except (ValueError,TypeError,KeyError):
+            abort(400)
+
+    @app.post('/leads/<lead_id>/qualification')
+    def qualification_override(lead_id):
+        require_csrf()
+        try:
+            with connect(path) as db:
+                if request.form.get('action')=='suppression':
+                    suppress(db,lead_id,request.form.get('suppression_reason',''))
+                else:
+                    set_override(db,lead_id,request.form.get('campaign',''),status=request.form.get('status') or None,reason=request.form.get('reason',''),priority=int(request.form.get('priority','0')),relationship=request.form.get('relationship',''))
+        except (ValueError,sqlite3.IntegrityError):
+            abort(400)
+        return redirect(url_for('detail',lead_id=lead_id,**_list_state()),code=303)
 
     @app.get("/")
     def index():
@@ -193,7 +262,9 @@ def create_app(db_path="data/nonprofits.db"):
             drafts = db.execute("""SELECT draft_id, objective, tone, length, model, created_at, status
                 FROM outreach_drafts WHERE organization_id=? ORDER BY draft_id DESC LIMIT 30""", (lead_id,)).fetchall()
             canonical_contacts=db.execute('SELECT c.*,obs.* FROM contacts c JOIN contact_observations obs USING(contact_id) WHERE obs.organization_id=? ORDER BY c.email,c.name',(lead_id,)).fetchall()
-            memberships=db.execute('SELECT * FROM campaign_memberships WHERE organization_id=? ORDER BY campaign_id',(lead_id,)).fetchall()
+            memberships=[dict(r) for r in db.execute('SELECT * FROM campaign_memberships WHERE organization_id=? ORDER BY campaign_id',(lead_id,))]
+            for item in memberships:
+                item['result'] = json.loads(item['ranking_json']) if item['ranking_json'] else None
             campaign_options=db.execute('SELECT DISTINCT campaign_id FROM campaigns ORDER BY campaign_id').fetchall()
             observations=db.execute('SELECT * FROM lead_observations WHERE organization_id=? ORDER BY observed_at DESC',(lead_id,)).fetchall()
             observations=[dict(row, payload=json.loads(row['payload_json'])) for row in observations]

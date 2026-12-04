@@ -126,3 +126,21 @@ Choose **Category** in the local viewer and click **Apply**. Options come from t
 Choose **Organization type**, then **Apply**, to scope category options and counts. Counts show organizations in that type before applying borough, search, source, campaign or other filters; an organization counts once for each of its labels. **Uncategorized** selects missing, empty or whitespace-only category fields. **All categories** includes every organization, including uncategorized ones. If a retained selection has no matches in the selected type, it stays selected with a zero count. Filters, pagination and detail/draft/contact navigation retain selection state. Existing nonprofit category URLs remain valid even when that label currently has no rows.
 
 CSV exports share dynamic category validation and complete-label filtering: `uv run nonprofit-leadgen export --category "dental office" --borough Queens --output data/exports/dental_queens.csv`. For missing categories use `--category __uncategorized__`. Category selections are case-insensitive. All category discovery/filtering reads local SQLite only; no migrations, new dependencies, standardized taxonomy or AI classification are needed.
+
+
+## M2: local qualification and research previews
+
+See [the M2 implementation report](docs/M2.md) for configuration, methodology, inventory metrics and deployment/rollback. M2 uses existing campaign memberships and database evidence only; it performs no network requests or inference. Source permission review remains separate from technical eligibility. Research lists never authorize external activity.
+
+```bash
+# Preview only; reads the operational database without migrating or writing it:
+uv run nonprofit-leadgen --db data/nonprofits.db rank --campaign business_paid --date 2026-12-04
+# Rehearse schema 3, persistence and 30/100-candidate selections on verified isolated copies:
+uv run python scripts/validate_m2.py
+# Use the isolated.db path printed/reported by the rehearsal:
+uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db rank --campaign business_paid --date 2026-12-04 --persist --adopt-config
+uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research-queue --campaign business_paid --date 2026-12-04 --limit 100 --minimum B- --diversify
+uv run python leads_web.py --db data/validation/REPLACE/isolated.db
+```
+
+The viewer's **Research priorities** link opens a paginated read-only preview with campaign, original category, industry, priority, geography, eligibility and readiness filters. Detail pages show saved ranking snapshots and CSRF-protected manual campaign decisions/global suppression. CLI `qualify` supports the same decisions. Changed configuration must increment its version and be adopted explicitly with `rank --persist --adopt-config --config local.json`; it creates a new campaign profile version and preserves prior definitions/decisions. No automatic campaign enrollment is performed.

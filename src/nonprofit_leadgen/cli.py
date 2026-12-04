@@ -6,6 +6,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .qualification import CONFIG_PATH, OUTCOMES, PRIORITIES, load_config, rank_campaign, select_batch, set_override, summarize, suppress
 from .campaigns import enroll, load_profiles
 from .importers import import_yelp, import_tracker
 from .migrations import version, read_only, backup_database, MIGRATIONS
@@ -49,6 +50,32 @@ def main(argv=None):
     enrollment = sub.add_parser('enroll')
     enrollment.add_argument('--id',required=True,help='Full organization UUID')
     enrollment.add_argument('--campaign',required=True)
+    for command in ('rank','research-queue'):
+        ranking = sub.add_parser(command, help='Local qualification preview; never authorizes research')
+        ranking.add_argument('--campaign', required=True)
+        ranking.add_argument('--date', required=True, help='Explicit YYYY-MM-DD evaluation date')
+        ranking.add_argument('--config', default=str(CONFIG_PATH))
+        if command == 'rank':
+            ranking.add_argument('--persist', action='store_true')
+            ranking.add_argument('--adopt-config', action='store_true', help='Explicitly adopt config through a new campaign profile version')
+        else:
+            ranking.add_argument('--limit',type=int,default=30)
+            ranking.add_argument('--category')
+            ranking.add_argument('--industry')
+            ranking.add_argument('--geography')
+            ranking.add_argument('--minimum',choices=PRIORITIES)
+            ranking.add_argument('--diversify',action='store_true')
+            ranking.add_argument('--allocations',help='JSON object of industry:reserved slots; remaining capacity fills by ranking')
+    decision = sub.add_parser('qualify', help='Explicit human membership decision; does not bypass safety gates')
+    decision.add_argument('--id', required=True)
+    decision.add_argument('--campaign',required=True)
+    decision.add_argument('--status',choices=(*OUTCOMES,'clear'))
+    decision.add_argument('--reason')
+    decision.add_argument('--priority',type=int)
+    decision.add_argument('--relationship')
+    suppression = sub.add_parser('suppress',help='Global do-not-contact; empty reason clears suppression explicitly')
+    suppression.add_argument('--id',required=True)
+    suppression.add_argument('--reason',required=True)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     if args.command == 'migrate':
@@ -62,6 +89,39 @@ def main(argv=None):
     if args.command == 'backup':
         output=args.output or f"data/backups/nonprofits-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')}.db"
         print(f'Verified backup: {backup_database(args.db,output)}')
+        return 0
+    if args.command in ('rank','research-queue','qualify','suppress'):
+        writing = args.command in ('qualify','suppress') or getattr(args,'persist',False)
+        opener = connect if writing else read_only
+        try:
+            with opener(args.db) as db:
+                if args.command == 'qualify':
+                    old=db.execute('SELECT * FROM campaign_memberships WHERE organization_id=? AND campaign_id=?',(args.id,args.campaign)).fetchone()
+                    if old is None:
+                        raise ValueError('unknown membership')
+                    status=old['manual_status'] if args.status is None else (None if args.status=='clear' else args.status)
+                    set_override(db,args.id,args.campaign,status=status,
+                        reason=old['manual_reason'] if args.reason is None else args.reason,
+                        priority=old['manual_priority'] if args.priority is None else args.priority,
+                        relationship=old['relationship_context'] if args.relationship is None else args.relationship)
+                    print('Manual decision saved; rerank to refresh stored results')
+                elif args.command == 'suppress':
+                    suppress(db,args.id,args.reason)
+                    print('Global suppression updated; rerank to refresh stored results')
+                else:
+                    config=load_config(args.config)
+                    results,changed=rank_campaign(db,args.campaign,config,args.date,persist=getattr(args,'persist',False),adopt=getattr(args,'adopt_config',False))
+                    if args.command == 'research-queue':
+                        allocations=json.loads(args.allocations) if args.allocations else None
+                        results=select_batch(results,limit=args.limit,category=args.category,industry=args.industry,geography=args.geography,minimum=args.minimum,diversify=args.diversify,allocations=allocations)
+                    report=summarize(results)
+                    report.update(changed=changed,preview=not writing,research_authorized=False,config_version=config['version'])
+                    if args.command=='research-queue':
+                        # IDs enable local selection without exposing lead names or contact details.
+                        report['candidates']=[{k:r[k] for k in ('organization_id','rank','priority','industry','geography','source_permission')} for r in results]
+                    print(json.dumps(report,sort_keys=True))
+        except (ValueError,TypeError,KeyError,UnicodeError,OSError,sqlite3.Error) as exc:
+            parser.error(f'qualification failed ({type(exc).__name__}); check configuration, schema and explicit adoption')
         return 0
     with connect(args.db) as db:
         if args.command in ('import-yelp','import-tracker'):
