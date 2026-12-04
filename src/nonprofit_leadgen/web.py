@@ -12,6 +12,7 @@ from flask import Flask, abort, current_app, g, redirect, render_template, reque
 
 from .research import history as research_history
 from .research_schema import SECTIONS as RESEARCH_SECTIONS, safe_url as safe_research_url
+from .config import load_project_env
 from .economics import context, load_reference
 from .qualification import enriched_geography, OUTCOMES, PRIORITIES, load_config, rank_campaign, select_batch, set_override, suppress, validate_config
 from .campaigns import enroll
@@ -84,6 +85,7 @@ def _list_state():
 
 
 def create_app(db_path="data/nonprofits.db"):
+    load_project_env()
     path = Path(db_path).expanduser().resolve()
     if not path.is_file():
         raise FileNotFoundError(f"Database not found: {path}. Run 'uv run nonprofit-leadgen ingest' first.")

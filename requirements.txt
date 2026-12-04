@@ -28,6 +28,8 @@ pandas==2.3.3
     # via nonprofit-ai-leadgen
 python-dateutil==4.0.0
     # via pandas
+python-dotenv==1.2.4
+    # via nonprofit-ai-leadgen
 pytz==2026.6
     # via pandas
 requests==2.34.2

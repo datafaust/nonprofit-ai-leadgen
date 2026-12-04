@@ -15,6 +15,7 @@ from .migrations import version, read_only, backup_database, MIGRATIONS
 import logging
 import re
 
+from .config import load_project_env
 from .export import export_csv
 from .ingest import ingest_all
 from .storage import connect, stats
@@ -22,6 +23,10 @@ from .website_check import run_all, run_batch
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="nonprofit-leadgen")
+    try:
+        load_project_env()
+    except ValueError as exc:
+        parser.error(str(exc))
     parser.add_argument("--db", default="data/nonprofits.db", help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("ingest")

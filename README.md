@@ -171,9 +171,32 @@ uv run python leads_web.py --db data/validation/REPLACE/isolated.db
 
 [The M3 report](docs/M3.md) describes architecture, official OpenRouter references,
 limits, validation and deployment. M3 adds schema 5, structured evidence dossiers,
-research history and optional OpenRouter research. It adds no dependencies. All
+research history and optional OpenRouter research. It adds one runtime dependency, `python-dotenv`, for local configuration. All
 execution is manual through the CLI; the existing viewer reads dossiers and filters
 research status. No sending, scheduling, fit assessment or opportunity recommendations.
+
+For local setup, create `.env` alongside `pyproject.toml` in the project root, copy
+settings from `.env.example`, and enter your key there:
+
+```dotenv
+OPENROUTER_API_KEY=your-key-here
+OPENROUTER_MODEL=openai/gpt-4.1-mini
+```
+
+Run `chmod 600 .env` to restrict access to your account. `.env` is already ignored
+by Git; only `.env.example` belongs in version control. The CLI and viewer factory
+read this checkout's `.env` regardless of the working directory, without searching
+parent directories. Exported variables take precedence, including explicitly empty
+values. Restart the application after editing `.env`.
+
+Only the OpenRouter settings shown in `.env.example` and `OLLAMA_MODEL` are loaded.
+Values are literal: `${VARIABLE}` and shell commands are not expanded or executed.
+Missing files are harmless; files larger than 64 KiB or with unreadable/invalid UTF-8
+content fail with a redacted error. Malformed assignments are skipped with a
+line-number warning from the parser. Loading credentials does not authorize research
+or spending. Plaintext `.env` files still need protection from other local users and
+unapproved backups. For source or editable installs, configuration stays anchored to
+the checkout; standalone wheel deployments should use exported environment variables.
 
 The backend sends only the reviewed name, website claim, category, city/state/ZIP,
 organization type and public description to OpenRouter, the explicitly configured
@@ -184,7 +207,7 @@ technical campaign eligibility alone never grants research permission.
 
 ```bash
 # Use an isolated, explicitly migrated database; do not develop on data/nonprofits.db.
-# Export OPENROUTER_API_KEY through your local secret manager; never print it.
+# Set OPENROUTER_API_KEY in the project-root .env or your shell/secret manager.
 export OPENROUTER_MODEL=openai/gpt-4.1-mini
 uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research --id ORGANIZATION_ID --preview
 # Only after source-use review and operator approval for this organization:
