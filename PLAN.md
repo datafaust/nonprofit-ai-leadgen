@@ -1,3 +1,37 @@
+## M3.1b.4 — research reasoning effort evaluation (complete)
+
+Added optional explicit reasoning_effort/CLI selection, numeric reasoning/cache usage
+and conditional endpoint capability checking. Omitted reasoning preserves the exact
+provider request and historical configuration fingerprint. Private reasoning is
+excluded/ignored; prompt v3, schema 1, routing, privacy and defaults are unchanged.
+No new table, migration, dependency, automatic retry/escalation/fallback or deployment.
+
+One controlled Run 7 used medium with Run 6's exact deep settings, approved input,
+UTC 2026-12-04 and 6,000 completion cap. Actual payload differs only by the reasoning
+object (medium, exclude true). OpenAI/GPT-5.4 Mini reported 6,687 reasoning tokens,
+7,708 aggregate completion tokens, 12 searches and 28/28 tools against allowances
+10/25, 26 distinct first-party citation URLs, no independent fetch count. It returned
+no final dossier text: length / max_output_tokens, failed/provider_incomplete.
+This identifies a completion-budget constraint; research quality/evidence association
+rates are unscorable, not zero. No claims were reconstructed from annotations.
+Historical scores and selected-claim denominators remain unchanged.
+
+Actual $0.14538985 (+169.84% versus Run 6), 33.468 s (+85.10%); remaining authorized
+$1.62661890. Zero retries or further requests. Recommend a separately controlled
+larger completion-budget evaluation before judging medium reasoning, then diverse
+organizations rather than indefinite single-target tuning. Defaults stay unchanged.
+
+Verified schema-6 backup preceded writes. Every stored column of Runs 1–6 and all
+20 other application tables, operational database, both imports, user .gitignore
+and 37 prior Run 6 artifact hashes unchanged. No contact acceptance/preference.
+Integrity/FK passed; offline Runs 3–6 pass, Run 7 correctly unavailable; isolated
+viewer 200 without network/listener/write. Baseline 402 tests; focused 183/full 428
+passed, dependency compatibility/lock/whitespace passed. No advisory scan.
+Complete failure diagnostics/citations and separate review remain local under
+`data/validation/m316/`; see [evaluation](docs/M3.1b.4.md). Scoped source/docs/tests
+committed/pushed on feature/m3-organization-research; PR #7 remains open/unmerged.
+Pre-existing PLAN/.gitignore/report modifications preserved unstaged.
+
 ## M3.1b.3 — research depth evaluation (complete)
 
 One controlled Run 6 completed using identical GPT-5.4 Mini/prompt v3/schema 1,
