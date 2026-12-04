@@ -12,7 +12,11 @@
   <label for="borough">Borough</label>
   <select id="borough" name="borough"><option value="">All boroughs</option>{% for item in boroughs %}<option value="{{ item }}" {% if borough == item %}selected{% endif %}>{{ item }}</option>{% endfor %}</select>
   <label for="category">Category</label>
-  <select id="category" name="category"><option value="">All categories</option>{% for item in categories %}<option value="{{ item }}" {% if category == item %}selected{% endif %}>{{ item }}</option>{% endfor %}</select>
+  <select id="category" name="category"><option value="">All categories</option>
+    <option value="{{ uncategorized }}" {% if category == uncategorized %}selected{% endif %}>Uncategorized ({{ category_counts.get(none, 0) }})</option>
+    {% for item in categories %}<option value="{{ item }}" {% if category == item %}selected{% endif %}>{{ item }} ({{ category_counts[item] }})</option>{% endfor %}
+    {% if category and category != uncategorized and category not in categories %}<option value="{{ category }}" selected>{{ category }} (0 in selected type)</option>{% endif %}
+  </select>
   <label for="website_status">Website check</label>
   <select id="website_status" name="website_status"><option value="">All leads</option><option value="reachable" {% if website_status == 'reachable' %}selected{% endif %}>Reachable website only</option></select>
   <label for="email_status">Website email</label>
@@ -24,6 +28,7 @@
   <button type="submit">Apply</button>
   {% if q or borough or category or website_status or email_status or state.organization_type or state.source or state.campaign or state.contacted %}<a class="clear" href="{{ url_for('index') }}">Clear</a>{% endif %}
 </form>
+<p class="hint filter-note">Category counts are for the selected organization type, before other filters.</p>
 {% if website_status == 'reachable' %}<p class="hint filter-note">A reachable website does not confirm organization identity or nonprofit status.</p>{% endif %}
 <p><a href="{{ url_for('import_results') }}">Import results and review issues</a></p>
 <div class="table-card">

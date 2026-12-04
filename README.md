@@ -1,6 +1,6 @@
 # QTB local business lead foundation
 
-The existing nonprofit application now supports local private-business and curated tracker imports, canonical contacts, campaigns, and preserved outreach history. The operational database remains `data/nonprofits.db`. M1 implementation is complete; operational migration/import deployment is pending.
+The existing nonprofit application now supports local private-business and curated tracker imports, canonical contacts, campaigns, and preserved outreach history. The operational database remains `data/nonprofits.db`. M1 is deployed locally. M1.1 dynamic category filtering is implemented for PR review; its deployment is separate.
 
 See [M1 inventory, validation, commands, deployment and rollback](docs/M1.md) and the [living roadmap](PLAN.md). Existing databases require explicit `uv run nonprofit-leadgen --db PATH migrate` after a verified backup; opening the viewer or running an import will not silently migrate legacy data. Rehearse with an isolated restored copy first. Imported leads remain unreviewed, and outreach is always human-reviewed.
 
@@ -119,6 +119,8 @@ The database and exports persist locally until the operator removes them. No aut
 
 ### Category filtering
 
-Choose **Category** in the local viewer and click **Apply**. Categories are Aging, Arts & Culture, Education, Health, Housing, Immigration, Legal Services, and Youth Services. A selection matches any category on a record, including records with multiple categories. It combines with the other filters and persists through pagination, details, and draft editing. **All categories** includes records without a recorded category. Categories are source-reported; the community-based dataset does not provide them.
+Choose **Category** in the local viewer and click **Apply**. Options come from the database and include business categories and the existing nonprofit categories. New imported labels appear on the next request without code changes or a restart. Labels sort case-insensitively, while original source values remain unchanged. Existing comma-and-space separated category lists are read as individual labels; selecting a label matches its complete membership, never an unintended substring.
 
-For CSV output: `uv run nonprofit-leadgen export --category "Arts & Culture" --borough Queens --output data/exports/arts_queens.csv`. Category names are case-insensitive. Filtering reads the local database only and makes no network requests.
+Choose **Organization type**, then **Apply**, to scope category options and counts. Counts show organizations in that type before applying borough, search, source, campaign or other filters; an organization counts once for each of its labels. **Uncategorized** selects missing, empty or whitespace-only category fields. **All categories** includes every organization, including uncategorized ones. If a retained selection has no matches in the selected type, it stays selected with a zero count. Filters, pagination and detail/draft/contact navigation retain selection state. Existing nonprofit category URLs remain valid even when that label currently has no rows.
+
+CSV exports share dynamic category validation and complete-label filtering: `uv run nonprofit-leadgen export --category "dental office" --borough Queens --output data/exports/dental_queens.csv`. For missing categories use `--category __uncategorized__`. Category selections are case-insensitive. All category discovery/filtering reads local SQLite only; no migrations, new dependencies, standardized taxonomy or AI classification are needed.

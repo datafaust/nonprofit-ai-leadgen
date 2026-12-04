@@ -31,7 +31,7 @@ def main(argv=None):
     history.add_argument("--id", required=True, help="Organization ID or its first eight characters")
     exp = sub.add_parser("export")
     exp.add_argument("--borough")
-    exp.add_argument("--category", help="Source category, e.g. Education or Arts & Culture")
+    exp.add_argument("--category", help="Source category label, or __uncategorized__ for missing categories")
     exp.add_argument("--output", required=True)
     migration = sub.add_parser('migrate', help='Explicitly migrate this database, or inspect its version')
     migration.add_argument('--status', action='store_true')

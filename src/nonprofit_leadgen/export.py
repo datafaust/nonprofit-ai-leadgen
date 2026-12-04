@@ -3,7 +3,7 @@ import csv
 import re
 from pathlib import Path
 
-from .categories import CATEGORY_FILTER, normalize_category
+from .categories import category_counts_by_type, category_filter, normalize_category
 from .normalize import BOROUGHS
 
 EXPORT_FIELDS = ("organization_id", "name", "description", "borough", "street_address", "city", "state", "zip_code", "website", "email", "phone", "category", "data_source", "source_record_id", "source_url", "last_updated", "date_ingested", "contact_verification_status", "lead_qualification_status")
@@ -16,7 +16,7 @@ def safe_cell(value):
     return "'" + value if FORMULA.match(value) else value
 
 def export_csv(db, output, borough=None, category=None):
-    category = normalize_category(category)
+    category = normalize_category(category, category_counts_by_type(db)['']) if category else ''
     if borough:
         borough = BOROUGHS.get(borough.casefold())
         if not borough:
@@ -30,8 +30,9 @@ def export_csv(db, output, borough=None, category=None):
         filters.append("o.borough=?")
         params.append(borough)
     if category:
-        filters.append(CATEGORY_FILTER)
-        params.append(category)
+        predicate, values = category_filter(category)
+        filters.append(predicate)
+        params.extend(values)
     if filters:
         query += " WHERE " + " AND ".join(filters)
     query += " GROUP BY o.organization_id ORDER BY o.name, o.organization_id"
