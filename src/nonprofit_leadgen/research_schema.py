@@ -6,7 +6,7 @@ from datetime import date
 from urllib.parse import urlsplit
 
 SCHEMA_VERSION = 1
-PROMPT_VERSION = 'organization-research-1'
+PROMPT_VERSION = 'organization-research-2'
 SECTIONS = ('services', 'customer_types', 'locations', 'scale_indicators',
             'observed_workflows', 'technology_indicators', 'leadership',
             'recent_activity', 'operational_signals')
@@ -69,6 +69,8 @@ publication dates (YYYY-MM-DD or empty). Never invent a citation. Model-reported
 are not proof of retrieval. Unknowns and limitations are preferable to speculation.
 Use empty arrays when unknown. Summaries also need evidence. Dates without evidence
 stay empty. Report uncertainty, stale claims, coverage limitations and conflicting facts.
+
+Evidence IDs must be short identifiers using only letters, digits, underscores or hyphens (for example e1, e2); never use URLs as IDs. Use those identifiers consistently in evidence_ids; URLs belong in evidence.url.
 '''
 
 

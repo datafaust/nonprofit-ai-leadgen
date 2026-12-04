@@ -33,6 +33,9 @@ def normalize_usage(data):
         output_tokens=_number(usage.get('output_tokens', usage.get('completion_tokens'))),
         search_calls=_number(tools.get('web_search_requests')),
         tool_calls=_number(tools.get('tool_calls_executed')),
+        # OpenRouter currently reports no independent fetch counter. Aggregate
+        # executed calls include limit/error results; subtraction invents fetches.
+        fetch_calls=None,
         actual_cost=cost, estimated_cost=None, cost_kind='actual' if cost is not None else 'unknown',
         # Only numeric usage metadata: never persist arbitrary provider strings/payloads.
         usage={k:v for k,v in usage.items() if _number(v) is not None},
@@ -43,7 +46,7 @@ def estimate_usage(metrics, pricing, settings):
     """Dated rate-based estimate, separate from reported charges. Missing data stays unknown."""
     if metrics['actual_cost'] is not None:
         return
-    counts = [metrics.get(k) for k in ('input_tokens','output_tokens','search_calls','tool_calls')]
+    counts = [metrics.get(k) for k in ('input_tokens','output_tokens','search_calls','fetch_calls')]
     if any(value is None for value in counts):
         return
     try:
@@ -52,17 +55,47 @@ def estimate_usage(metrics, pricing, settings):
         return
     if not all(math.isfinite(x) and x >= 0 for x in (prompt_rate, completion_rate)):
         return
-    inputs, outputs, searches, calls = counts
-    fetches = calls - searches
-    if fetches < 0:
-        return
+    inputs, outputs, searches, fetches = counts
     search_rate = {'exa':.007,'parallel':.005,'perplexity':.005}[settings.search_engine]
     fetch_rate = {'exa':.001,'parallel':.001,'openrouter':0}[settings.fetch_engine]
     metrics.update(estimated_cost=inputs*prompt_rate + outputs*completion_rate + searches*search_rate + fetches*fetch_rate,
                    cost_kind='estimated', estimate_basis='endpoint token rates; hosted tool rates checked 2026-12-04; excludes credits/discounts')
 
 
+def response_outline(data):
+    """Bounded envelope metadata only: no tool arguments/results, IDs or headers."""
+    output = data.get('output') if isinstance(data, dict) else None
+    if not isinstance(output, list):
+        return dict(items=[], malformed_output=True, truncated=False)
+    def label(value):
+        return value[:80] if isinstance(value, str) else None
+    items = []
+    for index, item in enumerate(output[:100]):
+        if not isinstance(item, dict):
+            items.append(dict(index=index, malformed=True))
+            continue
+        content = item.get('content')
+        parts = content if isinstance(content, list) else []
+        items.append(dict(index=index, type=label(item.get('type')), role=label(item.get('role')),
+            status=label(item.get('status')), phase=label(item.get('phase')),
+            content=[dict(type=label(p.get('type')),
+                          text_bytes=len(p['text'].encode()) if isinstance(p.get('text'), str) else None)
+                     for p in parts[:100] if isinstance(p, dict)], content_truncated=len(parts) > 100))
+    return dict(items=items, malformed_output=False, truncated=len(output) > 100)
+
+
 def parse_response(data):
+    try:
+        result = _parse_response(data)
+    except ResearchError as exc:
+        if exc.diagnostics is not None:
+            exc.diagnostics['response_outline'] = response_outline(data)
+        raise
+    result.diagnostics['response_outline'] = response_outline(data)
+    return result
+
+
+def _parse_response(data):
     from .research_diagnostics import artifact, issue, parse_original
     metrics = normalize_usage(data) if isinstance(data, dict) else {}
     diagnostic = artifact()
@@ -74,7 +107,8 @@ def parse_response(data):
         reason = details.get('reason') if isinstance(details, dict) else None
         diagnostic = artifact(completion_status=status, termination_reason=reason)
         path = 'output'
-        messages = [x for x in data.get('output', []) if x.get('type') == 'message' and x.get('role') == 'assistant']
+        messages = [x for x in data.get('output', []) if x.get('type') == 'message' and x.get('role') == 'assistant'
+                    and x.get('phase') not in ('commentary', 'analysis')]
         path = 'output.assistant.content'
         parts = messages[-1]['content'] if messages else []
         text = ''.join(p['text'] for p in parts if p.get('type') == 'output_text')
@@ -90,9 +124,12 @@ def parse_response(data):
                         citations.append({'url':c['url'], 'title':str(c.get('title',''))[:500], 'origin':'provider_annotation'})
         diagnostic = artifact(text if text else None, citations=citations,
             completion_status=status, termination_reason=reason)
-        if data.get('error') or status != 'completed':
+        if data.get('error') or status != 'completed' or (messages and messages[-1].get('status') not in (None, 'completed')):
             diagnostic.update(stage='provider_completion', errors=[issue('provider_completion', 'incomplete_provider_output', '$', 'Provider output did not complete; inspect completion metadata')])
             raise ResearchError('provider_incomplete', metrics=metrics, diagnostics=diagnostic)
+        if any(p.get('type') == 'refusal' for p in parts):
+            diagnostic.update(stage='provider_completion', errors=[issue('provider_completion', 'provider_refusal', '$', 'Provider refused structured output')])
+            raise ResearchError('invalid_provider_output', metrics=metrics, diagnostics=diagnostic)
         if not text:
             diagnostic.update(stage='structured_output', errors=[issue('structured_output', 'missing_structured_output', '$', 'No assistant structured-output text was returned')])
             raise ResearchError('invalid_provider_output', metrics=metrics, diagnostics=diagnostic)
@@ -112,6 +149,38 @@ def parse_response(data):
         diagnostic.update(citations=partial['citations'], citations_truncated=partial['citations_truncated'])
         diagnostic.update(stage='provider_response_parsing', errors=[issue('provider_response_parsing', 'invalid_provider_structure', path, 'Provider response envelope has an unexpected structure')])
         raise ResearchError('invalid_provider_output', metrics=metrics, diagnostics=diagnostic) from None
+
+
+def parse_chat_response(data):
+    """Normalize the final Chat choice into the existing bounded output parser."""
+    from .research_diagnostics import artifact, issue
+    metrics = normalize_usage(data) if isinstance(data, dict) else {}
+    try:
+        choice = data['choices'][0]
+        message = choice['message']
+        if message['role'] != 'assistant' or not isinstance(message.get('content'), (str, type(None))):
+            raise ValueError()
+        finish = choice.get('finish_reason')
+        native = choice.get('native_finish_reason')
+        metadata = dict(endpoint='chat/completions', finish_reason=finish[:80] if isinstance(finish, str) else None,
+                        native_finish_reason=native[:80] if isinstance(native, str) else None)
+        parts = [dict(type='output_text', text=message.get('content') or '', annotations=message.get('annotations') or [])]
+        if message.get('refusal'):
+            parts.append(dict(type='refusal'))
+        normalized = dict(data, status='completed' if finish == 'stop' and not message.get('tool_calls') else 'incomplete',
+            incomplete_details=dict(reason=finish),
+            output=[dict(type='message', role='assistant', content=parts)])
+    except (KeyError, TypeError, IndexError, AttributeError, ValueError):
+        diagnostic = artifact()
+        diagnostic.update(stage='provider_response_parsing', errors=[issue('provider_response_parsing', 'invalid_provider_structure', 'choices[0].message', 'Provider response envelope has an unexpected structure')])
+        raise ResearchError('invalid_provider_output', metrics=metrics, diagnostics=diagnostic) from None
+    try:
+        result = parse_response(normalized)
+    except ResearchError as exc:
+        exc.diagnostics['provider_completion'] = metadata
+        raise
+    result.diagnostics['provider_completion'] = metadata
+    return result
 
 
 class OpenRouterBackend:
@@ -177,17 +246,17 @@ class OpenRouterBackend:
             raise ResearchError('research_input_limit')
         payload = dict(model=settings.model,
             provider=dict(only=[settings.provider], allow_fallbacks=False, require_parameters=True, data_collection='deny', zdr=True),
-            input=[{'role':'system','content':PROMPT}, {'role':'user','content':user}],
+            messages=[{'role':'system','content':PROMPT}, {'role':'user','content':user}],
             tools=[{'type':'openrouter:web_search','parameters':dict(engine=settings.search_engine,
                        max_uses=settings.max_searches, max_results=settings.max_results,
                        max_total_results=settings.max_searches * settings.max_results, search_context_size='low')},
                    {'type':'openrouter:web_fetch','parameters':dict(engine=settings.fetch_engine,
                        max_uses=settings.max_fetches, max_content_tokens=4000)}],
-            max_tool_calls=settings.max_tool_calls, max_output_tokens=settings.max_output_tokens,
-            text={'format':dict(type='json_schema', name='organization_dossier_v1', strict=True, schema=DOSSIER_SCHEMA)})
-        data, retries = self._request('POST', '/responses', key, settings, payload)
+            max_tool_calls=settings.max_tool_calls, max_tokens=settings.max_output_tokens,
+            response_format=dict(type='json_schema', json_schema=dict(name='organization_dossier_v1', strict=True, schema=DOSSIER_SCHEMA)))
+        data, retries = self._request('POST', '/chat/completions', key, settings, payload)
         try:
-            result = parse_response(data)
+            result = parse_chat_response(data)
         except ResearchError as exc:
             exc.metrics['retry_count'] = retries
             estimate_usage(exc.metrics, supported[0].get('pricing', {}), settings)

@@ -1,5 +1,59 @@
 # QTB business development roadmap
 
+## M3.1a.2 — structured output/tool compatibility investigation (complete)
+
+Run 1 failed dossier validation without retained text. Run 2 retained complete JSON
+(5,725 bytes) with only `schema_version` and `organization`; local replay fails at
+missing `organization_identity`. Reported search queries were five with a configured
+three-search cap; counter semantics and provider enforcement remain under review.
+PR #7 is open; continue `feature/m3-organization-research` at `194c8fd` and preserve
+the user's `.gitignore` edit. Baseline: 366 tests passed in 15.02 seconds.
+
+Audit serialized requests, shared schema/prompt, output-item selection and official
+documentation first. Then run sequential minimal/full-schema experiments without
+and with hosted tools, comparing Chat Completions only if evidence warrants it.
+Keep OpenAI/GPT-4.1 Mini, Exa, privacy routing, zero retries and existing validators.
+Retain bounded local diagnostics and per-call costs. Remaining authorized allowance
+at start: $1.9742364; $0.25 reservation per request. Stop on unknown charges.
+Correct only demonstrated defects with regression tests; attempt one normal-pipeline
+A Better Balance run only after establishing a compatible configuration. Preserve
+Runs 1/2, canonical contacts, operational database and imports. Actual isolated
+database schema is 6; verified backup saved locally before modification.
+
+Trust boundaries: public claims/evidence/model output remain untrusted data; no
+execution, canonical promotion or factual-verification claim follows validation.
+Only approved OpenRouter/OpenAI/Exa destinations receive scoped public/synthetic
+inputs. Requests/diagnostics stay ignored locally; no credentials or raw envelopes.
+
+
+Outcome: original request serialization was correct. Tool-free Responses preserved
+schema; hosted-search Responses lost it (both minimal and full schema), with final
+assistant selection confirmed. Comparable Chat preserved the full schema. Switched
+the single production adapter to Chat Completions; prompt version 2 only clarifies
+existing evidence-ID syntax after an isolated semantic failure. Dossier schema and
+validators are unchanged. Missing fetch counts remain unknown instead of inferred
+from overlapping aggregate/query counters. No two-stage architecture was necessary.
+
+Seven sequential probes cost $0.0431008; one normal-pipeline ABB repeat (Run 3)
+completed and revalidated for $0.0264308. Total milestone $0.0695316; additional
+allowance consumed including prior Run 2 $0.0952952; remaining $1.9047048. No further
+paid calls are needed. Run 2 counter 5 versus cap 3 remains ambiguous: reported cost
+minus token list rates equals exactly three Exa searches, consistent with counted
+capped attempts rather than five billed searches. Do not promise a hard spend cap.
+
+Run 3 passes local structure/reference/identity checks but manual review identified
+contact/evidence spelling inconsistency and questionable leadership/date/source
+associations. Original output remains unchanged, no contacts accepted or preference
+selected. Complete findings/citations and review caveats are in ignored local
+`data/validation/m312/ABB-complete-report.txt`; requests/results/ledger and backup
+remain local. See [investigation report](docs/M3.1a.2.md) for the matrix and limits.
+
+Baseline 366 tests; final focused 140 and full 385 passed. Dependency compatibility,
+lock and whitespace checks passed. Operational schema 2 and all three fingerprints
+unchanged; isolated schema 6, integrity ok, zero FK errors; all 20 non-research tables
+and every stored column of Runs 1/2 unchanged against verified backup. PR #7 stays
+open/unmerged on the existing branch; user `.gitignore` edit remains uncommitted.
+
 M0/M0.1 architecture and baseline are complete. M1 is merged and deployed locally. M1.1, M2 and M2.1 are merged (PRs #4, #5 and #6). Main/origin matched `48b34dc` at M3 start on 2026-12-04. Operational read-only verification: schema 2, 38,065 organizations, 36,811 campaign memberships; M2/M2.1 remain undeployed and no viewer process was found. Historical deployment statements below describe their milestone-time observations; this paragraph is the current status.
 
 Retain Python, SQLite at data/nonprofits.db, Flask/Jinja, the existing CLI and Ollama. Use simple independently testable functions and plain Python orchestration; design incremental resumable processing when implemented. Future scheduling uses systemd. Keep Procurement Guru and Job Miner separate. No new frameworks, external services, or sending in M1. Human review of outbound communications persists.

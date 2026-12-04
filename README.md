@@ -227,6 +227,13 @@ their search limits vary by provider. A live capability preflight requires both 
 and structured-output support for the selected endpoint, without provider fallback.
 Combination quality still needs live evaluation. No API calls occur during preview.
 
+M3.1a.2 uses OpenRouter **Chat Completions** with strict `response_format.json_schema`.
+Controlled Responses API calls lost the requested structure after hosted tools ran;
+the comparable Chat configuration preserved it. Prompt `organization-research-2`
+only clarifies the existing evidence-ID syntax. Dossier schema 1 and local validation
+are unchanged. See [the compatibility investigation](docs/M3.1a.2.md) for experiments,
+costs, the isolated successful run and remaining factual-review limitations.
+
 Research defaults to one organization, maximum ten per batch. A campaign batch uses
 `research --campaign business_paid --limit 3 --budget 0.75 --request-budget 0.25`.
 It selects only explicitly authorized, currently eligible candidates and skips prior
@@ -236,14 +243,19 @@ request, inspect billing, stop the original process and use `research-status
 --recover-run RUN_ID`; recovery never retries the request. Limits are configurable;
 unknown costs/errors stop the batch, and local reservations cannot cap an in-flight
 charge. Use a separately credit-limited provider key for a stronger spending boundary.
+Reported search queries overlap aggregate executed tool calls; never add them or
+subtract them to invent a fetch count. Missing fetch counts remain unknown. Without
+independent counts, a missing actual charge also leaves the full cost estimate unknown.
+Hosted limits are requested controls, not a locally enforceable spending guarantee.
 
 Dossiers, citations, accepted unverified contacts and numeric usage metadata stay in
 local SQLite until manually removed. No automatic retention cleanup or cloud backup
 is added. Provider citations support source provenance, not independent verification;
 model-only URLs, identity differences and information gaps remain explicit. Hosted
 fetching/search privacy, source restrictions and factual associations require human
-review. No live organization research was conducted for M3; synthetic mocked tests
-establish implementation behavior only.
+review. M3's initial implementation used mocked tests; M3.1a.2 subsequently produced
+one locally validated live dossier in an isolated store. Validation does not establish
+the accuracy of claims or contact associations.
 
 Research diagnostics (database schema 6): rejected model output is quarantined locally in the existing research run, with validation stage/code/field path, completion metadata and bounded original text. Use these read-only commands on an explicitly migrated isolated database:
 
@@ -255,3 +267,9 @@ uv run nonprofit-leadgen --db ISOLATED_DB research-revalidate --run RUN_ID
 Revalidation makes no network calls, incurs no API cost and never promotes output or alters history. It reports the current validator/dossier schema versions; older runs without original output report `unavailable`. Output remains untrusted even when current validation passes. The detail viewer shows failed-run diagnostics and escaped rejected text in a collapsed panel. No web mutation endpoint was added.
 
 Limits: 250,000 UTF-8 bytes of original structured text; excess is an explicitly marked prefix that cannot reproduce the original offline. Parsed candidate JSON is retained separately only within 250,000 encoded bytes; otherwise `candidate_omitted` is true. Normalized citations are capped at 150 and 250,000 encoded bytes with `citations_truncated` on overflow. Completion status and termination reason are capped at 100 characters. A 4,000,000-byte database constraint bounds the complete JSON artifact, including escaping. No HTTP bodies/envelopes, request headers, cookies, credentials or environment are archived. Local retention/cleanup remains manual; do not commit or upload diagnostic artifacts. See [the diagnostic report](docs/M3.1a.1.md) for failure semantics, schema audit and the separately authorized live-test procedure. Operational migration/deployment is separate from this change.
+
+Diagnostics additionally retain bounded item metadata (at most 100 output items and
+100 content summaries per item: type/status/role/phase and text byte lengths, with
+80-character labels) and Chat finish reasons. Chat summaries describe the normalized
+final choice, not a hidden server-tool transcript. Tool arguments/results and unrestricted
+response envelopes remain excluded.

@@ -243,10 +243,18 @@ def test_response_parsing_usage_citations_and_malformed():
         with pytest.raises(ResearchError): parse_response(data)
 
 
+def chat_response(data=None):
+    original = response(data)
+    content = original['output'][0]['content'][0]
+    return dict(id=original['id'], provider='OpenAI', model=SETTINGS.model, usage=original['usage'],
+                choices=[dict(finish_reason='stop', native_finish_reason='stop',
+                              message=dict(role='assistant', content=content['text'], annotations=content['annotations']))])
+
+
 def mocked_session(data=None, status=200):
     session=Mock();resp=Mock(status_code=status)
     resp.__enter__=Mock(return_value=resp);resp.__exit__=Mock(return_value=False)
-    resp.iter_content.return_value=[json.dumps(data or response()).encode()]
+    resp.iter_content.return_value=[json.dumps(data or chat_response()).encode()]
     session.request.return_value=resp
     return session
 
@@ -257,11 +265,11 @@ def test_openrouter_request_shape_and_capability_preflight(monkeypatch):
     session.request.side_effect=[catalog,session.request.return_value]
     parsed=OpenRouterBackend(session).research({'name':'Synthetic organization'},SETTINGS)
     call=session.request.call_args
-    assert call.args[1]=='https://openrouter.ai/api/v1/responses'
+    assert call.args[1]=='https://openrouter.ai/api/v1/chat/completions'
     payload=call.kwargs['json']
     assert payload['provider']['only']==['OpenAI'] and not payload['provider']['allow_fallbacks']
     assert payload['provider']['data_collection']=='deny' and payload['provider']['zdr']
-    assert payload['max_tool_calls']==9 and payload['text']['format']['strict']
+    assert payload['max_tool_calls']==9 and payload['response_format']['json_schema']['strict']
     assert [t['type'] for t in payload['tools']]==['openrouter:web_search','openrouter:web_fetch']
     assert not call.kwargs['allow_redirects'] and session.trust_env is False
     assert parsed.metrics['retry_count']==0
@@ -358,9 +366,14 @@ def test_migration_additive_transactional_backup_restore(tmp_path,monkeypatch):
 
 def test_estimated_cost_is_separate_and_unknown_usage_not_zero():
     from nonprofit_leadgen.research_openrouter import estimate_usage
-    metrics=normalize_usage(response());metrics['actual_cost']=None
+    data=response();data['usage']['cost']=None
+    metrics=normalize_usage(data)
     estimate_usage(metrics,{'prompt':'0.0000004','completion':'0.0000016'},SETTINGS)
-    assert metrics['cost_kind']=='estimated' and metrics['actual_cost'] is None
+    assert metrics['cost_kind']=='unknown' and metrics['actual_cost'] is None
+    assert metrics['estimated_cost'] is None  # Aggregate calls minus queries is not a fetch count.
+    metrics['fetch_calls']=2  # A backend with an independently known count can estimate.
+    estimate_usage(metrics,{'prompt':'0.0000004','completion':'0.0000016'},SETTINGS)
+    assert metrics['cost_kind']=='estimated'
     assert metrics['estimated_cost']==pytest.approx(.01636)
     missing=normalize_usage({})
     estimate_usage(missing,{'prompt':'0.0000004','completion':'0.0000016'},SETTINGS)
@@ -451,7 +464,7 @@ def test_mocked_openrouter_end_to_end_persists_validated_history(db,monkeypatch)
     assert report['status']=='completed' and saved['model']==SETTINGS.model
     assert json.loads(saved['evidence_json'])[0]['verification_status']=='provider_citation'
     assert json.loads(saved['metrics_json'])['search_calls']==2
-    user_input=json.loads(session.request.call_args.kwargs['json']['input'][1]['content'])
+    user_input=json.loads(session.request.call_args.kwargs['json']['messages'][1]['content'])
     assert set(user_input)=={'quoted_organization_claims'}
     assert 'notes' not in user_input['quoted_organization_claims']
     assert accept_contacts(db,report['run_id'])==2
