@@ -1,3 +1,31 @@
+## M3.1b.2 — targeted research prompt optimization (complete)
+
+Added explicit organization-research-3 selection; exact version 2 remains the default.
+Trusted UTC as-of date is validated and persisted in existing configuration JSON.
+Schema 1, routing, hosted tool settings, privacy and reasoning controls are unchanged.
+One authorized GPT-5.4 Mini request completed as Run 5 in the isolated schema-6 DB,
+with identical Run 4 organization input; serialized request differs only in system
+prompt/date. Verified mode-0600 backup preceded writes. No retry or next experiment.
+
+Run 5 found president/COO/operations/finance leaders and two new service-staff emails.
+Provisional common-rubric quality 64/100 versus 63/100: leadership gains offset by
+source mapping failures, no independent external information and shallow intake
+investigation. Seven concern groups remain; not outreach-ready. Reported searches
+4 despite cap 3; attempted-cap counter semantics unresolved, independent fetches
+unknown. Actual cost $0.03795375; remaining allowance $1.82588940. Runtime 15.295 s,
+7.12% cheaper and 12.71% faster than Run 4; no causal prompt-efficiency claim.
+
+All Runs 1–4 and 20 other tables unchanged; no contacts accepted or preference.
+Operational database, both imports and user .gitignore fingerprints unchanged.
+Baseline 385 tests; final focused 157 passed (7.41 s), full 402 passed (16.47 s).
+Replay, integrity/FK, viewer HTTP 200 without listener/write, dependency/lock and
+whitespace checks passed. Prior PLAN/report user modifications preserved unstaged.
+Implementation commit e5311df; existing feature branch/PR #7 remains unmerged.
+See [comparison and security review](docs/M3.1b.2.md); complete original dossier,
+citations and review stay local under data/validation/m314/ABB-complete-report.txt.
+Recommend a separate compact evidence-mapping instruction experiment before depth,
+reasoning or broader generalization; do not execute it automatically.
+
 # QTB business development roadmap
 
 ## M3.1a.2 — structured output/tool compatibility investigation (complete)
