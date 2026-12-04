@@ -1,4 +1,5 @@
 """Shared serial research orchestration, authorization, history and contact acceptance."""
+import copy
 import hashlib
 import json
 import time
@@ -9,7 +10,7 @@ from .contacts import observe_contact
 from .qualification import load_config, rank_campaign, select_batch
 from .research_types import ResearchError, ResearchResult, ResearchSettings
 from .research_openrouter import backend_for
-from .research_schema import PROMPT_VERSION, SCHEMA_VERSION, validate_dossier, safe_url
+from .research_schema import PROMPT_VERSION, SCHEMA_VERSION, validate_dossier, safe_url, identity_diagnostics
 
 INPUT_FIELDS = ('name', 'website', 'category', 'city', 'state', 'zip_code', 'organization_type', 'description')
 
@@ -155,6 +156,8 @@ def execute(db, organization_id, campaign, settings, *, force=False, backend=Non
              encoded(configuration),fingerprint(configuration),input_fingerprint(db,organization_id),now(),settings.request_budget))
         run_id = cursor.lastrowid
     metrics, dossier, evidence, citations, warnings, error = {}, None, [], [], [], None
+    diagnostic = None
+    from .research_diagnostics import artifact, issue
     try:
         # Recheck after committing intent, immediately before leaving the machine.
         if not check_authorization(db,organization_id,campaign,settings)['allowed']:
@@ -162,31 +165,47 @@ def execute(db, organization_id, campaign, settings, *, force=False, backend=Non
         result = (backend or backend_for(settings.backend)).research(prepared,settings)
         metrics = result.metrics
         citations = result.citations
-        dossier, evidence, warnings = validate_dossier(result.dossier,citations,now())
+        # Snapshot the original before email normalization or any semantic validation.
+        diagnostic = result.diagnostics or artifact(encoded(result.dossier), candidate=result.dossier,
+            citations=citations, text_origin='serialized_candidate')
+        diagnostic['identity_claims'] = {k:prepared[k] for k in ('name', 'website') if k in prepared}
+        diagnostic['stage'] = 'dossier_validation_pending'
+        with db:
+            db.execute('UPDATE research_runs SET diagnostics_json=?,metrics_json=?,citations_json=? WHERE run_id=?',
+                (encoded(diagnostic),encoded(metrics),encoded(citations),run_id))
+        dossier, evidence, warnings = validate_dossier(copy.deepcopy(result.dossier),citations,now())
         status = 'incomplete' if any(w.startswith('identity_') or w == 'no_evidence' for w in warnings) else 'completed'
-        if dossier['organization_identity']['name'].casefold().strip() != prepared['name'].casefold().strip():
-            warnings.append('identity_name_differs_requires_review')
+        for diagnostic_error in identity_diagnostics(dossier, prepared):
+            if diagnostic_error['code'] in ('identity_name_differs', 'identity_domain_differs'):
+                warnings.append(diagnostic_error['code'] + '_requires_review')
             status = 'incomplete'
-        if prepared.get('website') and dossier['organization_identity']['website']:
-            from urllib.parse import urlsplit
-            claimed = urlsplit(prepared['website']).hostname.removeprefix('www.')
-            reported = urlsplit(dossier['organization_identity']['website']).hostname.removeprefix('www.')
-            if claimed != reported:
-                warnings.append('identity_domain_differs_requires_review')
-                status = 'incomplete'
     except ResearchError as exc:
         status, error, metrics = ('uncertain' if exc.uncertain else 'failed'), str(exc), exc.metrics
-    except (ValueError, TypeError, KeyError, RecursionError):
+        diagnostic = exc.diagnostics
+        if diagnostic:
+            citations = diagnostic['citations']
+    except (ValueError, TypeError, KeyError, RecursionError) as exc:
+        if diagnostic is not None:
+            errors = getattr(exc, 'errors', [issue('dossier_validation', 'invalid_dossier', '$', 'Dossier validation failed unexpectedly')])
+            diagnostic.update(stage=errors[0]['stage'], errors=errors)
         status, error, dossier = 'incomplete', 'dossier_validation_failed', None
     except BaseException:
         with db:
             db.execute("UPDATE research_runs SET status='interrupted',completed_at=?,error_code='interrupted_unknown_billing',duration_seconds=? WHERE run_id=?", (now(),time.monotonic()-start,run_id))
         raise
+    if diagnostic is not None and dossier is not None:
+        errors = identity_diagnostics(dossier, prepared)
+        if 'no_evidence' in warnings:
+            errors.append(issue('dossier_validation', 'missing_evidence', 'evidence', 'No supporting evidence was returned'))
+        if errors:
+            diagnostic.update(stage=errors[0]['stage'], errors=errors)
+        else:
+            diagnostic['stage'] = 'accepted'
     with db:
         db.execute('''UPDATE research_runs SET status=?,completed_at=?,dossier_json=?,evidence_json=?,
-            citations_json=?,warnings_json=?,metrics_json=?,error_code=?,duration_seconds=? WHERE run_id=?''',
+            citations_json=?,warnings_json=?,metrics_json=?,error_code=?,duration_seconds=?,diagnostics_json=? WHERE run_id=?''',
             (status,now(),encoded(dossier) if dossier else None,encoded(evidence),encoded(citations),
-             encoded(warnings),encoded(metrics),error,time.monotonic()-start,run_id))
+             encoded(warnings),encoded(metrics),error,time.monotonic()-start,encoded(diagnostic) if diagnostic else None,run_id))
     return dict(status=status,run_id=run_id,metrics=metrics,warnings=warnings)
 
 

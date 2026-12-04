@@ -308,7 +308,7 @@ def create_app(db_path="data/nonprofits.db"):
                 research_run=next((r for r in research_runs if r['preferred']),None) or next((r for r in research_runs if r['status']=='completed'),research_runs[0])
             if research_run:
                 research_run=dict(research_run)
-                for field in ('dossier','evidence','warnings','metrics'):
+                for field in ('dossier','evidence','warnings','metrics','diagnostics'):
                     research_run[field]=json.loads(research_run[field+'_json']) if research_run[field+'_json'] else None
             canonical_contacts=db.execute('SELECT c.*,obs.* FROM contacts c JOIN contact_observations obs USING(contact_id) WHERE obs.organization_id=? ORDER BY c.email,c.name',(lead_id,)).fetchall()
             memberships=[dict(r) for r in db.execute('SELECT * FROM campaign_memberships WHERE organization_id=? ORDER BY campaign_id',(lead_id,))]

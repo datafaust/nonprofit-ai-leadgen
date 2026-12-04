@@ -49,10 +49,12 @@ class ResearchResult:
     dossier: dict
     citations: list
     metrics: dict
+    diagnostics: dict | None = None
 
 
 class ResearchError(ValueError):
-    def __init__(self, code, *, uncertain=False, metrics=None):
+    def __init__(self, code, *, uncertain=False, metrics=None, diagnostics=None):
         super().__init__(code)
         self.uncertain = uncertain
         self.metrics = metrics or {}
+        self.diagnostics = diagnostics

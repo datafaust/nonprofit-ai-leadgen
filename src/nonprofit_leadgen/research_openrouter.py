@@ -63,14 +63,23 @@ def estimate_usage(metrics, pricing, settings):
 
 
 def parse_response(data):
-    metrics = normalize_usage(data)
+    from .research_diagnostics import artifact, issue, parse_original
+    metrics = normalize_usage(data) if isinstance(data, dict) else {}
+    diagnostic = artifact()
+    citations = []
+    path = '$'
     try:
-        if data.get('error') or data.get('status') != 'completed':
-            raise ResearchError('provider_incomplete', metrics=metrics)
-        messages = [x for x in data['output'] if x.get('type') == 'message' and x.get('role') == 'assistant']
-        parts = messages[-1]['content']
+        status = data.get('status')
+        details = data.get('incomplete_details') or {}
+        reason = details.get('reason') if isinstance(details, dict) else None
+        diagnostic = artifact(completion_status=status, termination_reason=reason)
+        path = 'output'
+        messages = [x for x in data.get('output', []) if x.get('type') == 'message' and x.get('role') == 'assistant']
+        path = 'output.assistant.content'
+        parts = messages[-1]['content'] if messages else []
         text = ''.join(p['text'] for p in parts if p.get('type') == 'output_text')
-        citations = []
+        diagnostic = artifact(text if text else None, completion_status=status, termination_reason=reason)
+        path = 'output.assistant.content.annotations'
         for message in messages:
             for part in message.get('content', []):
                 for annotation in part.get('annotations', []):
@@ -79,11 +88,30 @@ def parse_response(data):
                     c = annotation.get('url_citation', annotation)
                     if safe_url(c.get('url')):
                         citations.append({'url':c['url'], 'title':str(c.get('title',''))[:500], 'origin':'provider_annotation'})
-        return ResearchResult(json.loads(text), citations[:150], metrics)
+        diagnostic = artifact(text if text else None, citations=citations,
+            completion_status=status, termination_reason=reason)
+        if data.get('error') or status != 'completed':
+            diagnostic.update(stage='provider_completion', errors=[issue('provider_completion', 'incomplete_provider_output', '$', 'Provider output did not complete; inspect completion metadata')])
+            raise ResearchError('provider_incomplete', metrics=metrics, diagnostics=diagnostic)
+        if not text:
+            diagnostic.update(stage='structured_output', errors=[issue('structured_output', 'missing_structured_output', '$', 'No assistant structured-output text was returned')])
+            raise ResearchError('invalid_provider_output', metrics=metrics, diagnostics=diagnostic)
+        try:
+            candidate = parse_original(text)
+        except (ValueError, RecursionError):
+            diagnostic.update(stage='structured_output', errors=[issue('structured_output', 'invalid_json', '$', 'Structured-output text is not valid JSON')])
+            raise ResearchError('invalid_provider_output', metrics=metrics, diagnostics=diagnostic) from None
+        diagnostic = artifact(text, candidate=candidate, citations=citations,
+            completion_status=status, termination_reason=reason)
+        return ResearchResult(candidate, diagnostic['citations'], metrics, diagnostic)
     except ResearchError:
         raise
     except (KeyError, TypeError, ValueError, IndexError, AttributeError, RecursionError):
-        raise ResearchError('invalid_provider_output', metrics=metrics) from None
+        # Keep normalized annotations already extracted before a later envelope error.
+        partial = artifact(citations=citations)
+        diagnostic.update(citations=partial['citations'], citations_truncated=partial['citations_truncated'])
+        diagnostic.update(stage='provider_response_parsing', errors=[issue('provider_response_parsing', 'invalid_provider_structure', path, 'Provider response envelope has an unexpected structure')])
+        raise ResearchError('invalid_provider_output', metrics=metrics, diagnostics=diagnostic) from None
 
 
 class OpenRouterBackend:
@@ -122,7 +150,10 @@ class OpenRouterBackend:
             except requests.RequestException:
                 raise ResearchError('provider_transport_error', uncertain=method == 'POST') from None
             except (ValueError, UnicodeError, RecursionError):
-                raise ResearchError('invalid_provider_json', uncertain=method == 'POST') from None
+                from .research_diagnostics import artifact, issue
+                diagnostic = artifact()
+                diagnostic.update(stage='provider_response_parsing', errors=[issue('provider_response_parsing', 'invalid_provider_json', '$', 'HTTP response body is not a JSON object; envelope not retained')])
+                raise ResearchError('invalid_provider_json', uncertain=method == 'POST', diagnostics=diagnostic) from None
 
     def research(self, organization, settings):
         settings.validate()
@@ -155,7 +186,12 @@ class OpenRouterBackend:
             max_tool_calls=settings.max_tool_calls, max_output_tokens=settings.max_output_tokens,
             text={'format':dict(type='json_schema', name='organization_dossier_v1', strict=True, schema=DOSSIER_SCHEMA)})
         data, retries = self._request('POST', '/responses', key, settings, payload)
-        result = parse_response(data)
+        try:
+            result = parse_response(data)
+        except ResearchError as exc:
+            exc.metrics['retry_count'] = retries
+            estimate_usage(exc.metrics, supported[0].get('pricing', {}), settings)
+            raise
         estimate_usage(result.metrics, supported[0].get('pricing', {}), settings)
         result.metrics['retry_count'] = retries
         return result

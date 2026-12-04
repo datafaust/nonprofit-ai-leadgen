@@ -244,3 +244,14 @@ model-only URLs, identity differences and information gaps remain explicit. Host
 fetching/search privacy, source restrictions and factual associations require human
 review. No live organization research was conducted for M3; synthetic mocked tests
 establish implementation behavior only.
+
+Research diagnostics (database schema 6): rejected model output is quarantined locally in the existing research run, with validation stage/code/field path, completion metadata and bounded original text. Use these read-only commands on an explicitly migrated isolated database:
+
+```bash
+uv run nonprofit-leadgen --db ISOLATED_DB research-diagnostics --run RUN_ID
+uv run nonprofit-leadgen --db ISOLATED_DB research-revalidate --run RUN_ID
+```
+
+Revalidation makes no network calls, incurs no API cost and never promotes output or alters history. It reports the current validator/dossier schema versions; older runs without original output report `unavailable`. Output remains untrusted even when current validation passes. The detail viewer shows failed-run diagnostics and escaped rejected text in a collapsed panel. No web mutation endpoint was added.
+
+Limits: 250,000 UTF-8 bytes of original structured text; excess is an explicitly marked prefix that cannot reproduce the original offline. Parsed candidate JSON is retained separately only within 250,000 encoded bytes; otherwise `candidate_omitted` is true. Normalized citations are capped at 150 and 250,000 encoded bytes with `citations_truncated` on overflow. Completion status and termination reason are capped at 100 characters. A 4,000,000-byte database constraint bounds the complete JSON artifact, including escaping. No HTTP bodies/envelopes, request headers, cookies, credentials or environment are archived. Local retention/cleanup remains manual; do not commit or upload diagnostic artifacts. See [the diagnostic report](docs/M3.1a.1.md) for failure semantics, schema audit and the separately authorized live-test procedure. Operational migration/deployment is separate from this change.

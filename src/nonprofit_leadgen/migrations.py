@@ -190,7 +190,11 @@ def _research(db):
     db.execute("CREATE UNIQUE INDEX idx_research_running ON research_runs(organization_id) WHERE status='running'")
 
 
-MIGRATIONS = (_baseline, _foundation, _qualification, _economics, _research)
+def _research_diagnostics(db):
+    db.execute("ALTER TABLE research_runs ADD COLUMN diagnostics_json TEXT CHECK(diagnostics_json IS NULL OR length(CAST(diagnostics_json AS BLOB)) <= 4000000)")
+
+
+MIGRATIONS = (_baseline, _foundation, _qualification, _economics, _research, _research_diagnostics)
 
 
 def migrate(db):

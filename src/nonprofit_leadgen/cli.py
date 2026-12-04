@@ -117,16 +117,16 @@ def main(argv=None):
     status.add_argument('--recover-run', type=int, help='Mark an abandoned running request interrupted; billing remains unknown')
     rh = sub.add_parser('research-history')
     rh.add_argument('--id', required=True)
-    for command in ('research-prefer','research-accept-contacts'):
+    for command in ('research-prefer','research-accept-contacts','research-diagnostics','research-revalidate'):
         rp = sub.add_parser(command)
         rp.add_argument('--run', required=True, type=int)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
-    if args.command in ('research','research-authorize','research-status','research-history','research-prefer','research-accept-contacts'):
+    if args.command in ('research','research-authorize','research-status','research-history','research-prefer','research-accept-contacts','research-diagnostics','research-revalidate'):
         import os
         from .research import ResearchSettings, authorize, run_batch, history, recover, select_preferred, accept_contacts
         try:
-            writing = args.command not in ('research-history','research-status') or bool(getattr(args,'recover_run',None))
+            writing = args.command not in ('research-history','research-status','research-diagnostics','research-revalidate') or bool(getattr(args,'recover_run',None))
             if args.command == 'research' and args.preview:
                 writing = False
             opener = connect if writing else read_only
@@ -149,6 +149,9 @@ def main(argv=None):
                 elif args.command == 'research-authorize':
                     targets = {field:getattr(args,field) or os.environ.get('OPENROUTER_'+field.upper()) or getattr(ResearchSettings(),field) for field in ('backend','provider','search_engine','fetch_engine')}
                     report = {'authorization_id':authorize(db,args.id,args.campaign,args.source_permission,args.external_approved,args.reason,settings=ResearchSettings(**targets))}
+                elif args.command in ('research-diagnostics','research-revalidate'):
+                    from .research_diagnostics import inspection, revalidate
+                    report = (inspection if args.command == 'research-diagnostics' else revalidate)(db,args.run)
                 elif args.command == 'research-accept-contacts':
                     report = {'new_contacts':accept_contacts(db,args.run), 'verification_status':'unverified'}
                 elif args.command == 'research-prefer':
@@ -158,7 +161,7 @@ def main(argv=None):
                     select_preferred(db,row[0],args.run)
                     report = {'preferred_run':args.run}
                 elif args.command == 'research-history':
-                    report = [{k:v for k,v in r.items() if k not in ('dossier_json','evidence_json','citations_json','configuration_json')} for r in history(db,args.id)]
+                    report = [{k:v for k,v in r.items() if k not in ('dossier_json','evidence_json','citations_json','configuration_json','diagnostics_json')} for r in history(db,args.id)]
                 else:
                     if args.recover_run:
                         recover(db,args.recover_run)
