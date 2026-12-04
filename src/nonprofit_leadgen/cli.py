@@ -85,8 +85,88 @@ def main(argv=None):
     suppression = sub.add_parser('suppress',help='Global do-not-contact; empty reason clears suppression explicitly')
     suppression.add_argument('--id',required=True)
     suppression.add_argument('--reason',required=True)
+    research = sub.add_parser('research', help='Explicit bounded external research; preview makes no API calls')
+    research.add_argument('--id')
+    research.add_argument('--campaign', default='business_paid')
+    research.add_argument('--limit', type=int, default=1)
+    research.add_argument('--force', action='store_true')
+    research.add_argument('--preview', '--dry-run', action='store_true')
+    research.add_argument('--backend', default='openrouter')
+    research.add_argument('--model')
+    research.add_argument('--provider')
+    research.add_argument('--search-engine')
+    research.add_argument('--fetch-engine')
+    for option in ('max-searches','max-fetches','max-results','max-tool-calls','max-output-tokens','max-input-bytes','max-response-bytes','timeout','retries'):
+        research.add_argument('--'+option, type=int)
+    research.add_argument('--budget', type=float, help='Explicit USD batch reservation limit required for live calls')
+    research.add_argument('--request-budget', type=float, help='Explicit USD per-request reservation required for live calls')
+    authorization = sub.add_parser('research-authorize', help='Record organization-specific source review and operator approval')
+    authorization.add_argument('--id', required=True)
+    authorization.add_argument('--campaign', default='business_paid')
+    authorization.add_argument('--source-permission', choices=('approved','unresolved','denied'), required=True)
+    authorization.add_argument('--external-approved', action='store_true', help='Authorize minimal public identity transmission to configured OpenRouter research services')
+    authorization.add_argument('--reason', required=True)
+    for option in ('backend','provider','search-engine','fetch-engine'):
+        authorization.add_argument('--'+option)
+    status = sub.add_parser('research-status')
+    status.add_argument('--recover-run', type=int, help='Mark an abandoned running request interrupted; billing remains unknown')
+    rh = sub.add_parser('research-history')
+    rh.add_argument('--id', required=True)
+    for command in ('research-prefer','research-accept-contacts'):
+        rp = sub.add_parser(command)
+        rp.add_argument('--run', required=True, type=int)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
+    if args.command in ('research','research-authorize','research-status','research-history','research-prefer','research-accept-contacts'):
+        import os
+        from .research import ResearchSettings, authorize, run_batch, history, recover, select_preferred, accept_contacts
+        try:
+            writing = args.command not in ('research-history','research-status') or bool(getattr(args,'recover_run',None))
+            if args.command == 'research' and args.preview:
+                writing = False
+            opener = connect if writing else read_only
+            with opener(args.db) as db:
+                if args.command == 'research':
+                    if not args.preview and (args.budget is None or args.request_budget is None):
+                        raise ValueError('live research requires --budget and --request-budget in USD')
+                    values = {'model':args.model or os.environ.get('OPENROUTER_MODEL',''), 'backend':args.backend}
+                    for field in ('provider','search_engine','fetch_engine'):
+                        value = getattr(args,field) or os.environ.get('OPENROUTER_'+field.upper())
+                        if value:
+                            values[field] = value
+                    for field in ('max_searches','max_fetches','max_results','max_tool_calls','max_output_tokens','max_input_bytes','max_response_bytes','timeout','retries','request_budget'):
+                        value = getattr(args,field)
+                        if value is not None:
+                            values[field] = value
+                    if args.budget is not None:
+                        values['batch_budget'] = args.budget
+                    report = run_batch(db,args.campaign,ResearchSettings(**values),organization_id=args.id,limit=args.limit,force=args.force,preview=args.preview)
+                elif args.command == 'research-authorize':
+                    targets = {field:getattr(args,field) or os.environ.get('OPENROUTER_'+field.upper()) or getattr(ResearchSettings(),field) for field in ('backend','provider','search_engine','fetch_engine')}
+                    report = {'authorization_id':authorize(db,args.id,args.campaign,args.source_permission,args.external_approved,args.reason,settings=ResearchSettings(**targets))}
+                elif args.command == 'research-accept-contacts':
+                    report = {'new_contacts':accept_contacts(db,args.run), 'verification_status':'unverified'}
+                elif args.command == 'research-prefer':
+                    row = db.execute('SELECT organization_id FROM research_runs WHERE run_id=?',(args.run,)).fetchone()
+                    if not row:
+                        raise ValueError('unknown run')
+                    select_preferred(db,row[0],args.run)
+                    report = {'preferred_run':args.run}
+                elif args.command == 'research-history':
+                    report = [{k:v for k,v in r.items() if k not in ('dossier_json','evidence_json','citations_json','configuration_json')} for r in history(db,args.id)]
+                else:
+                    if args.recover_run:
+                        recover(db,args.recover_run)
+                    report = dict(db.execute('SELECT status,count(*) FROM research_runs GROUP BY status'))
+                print(json.dumps(report,sort_keys=True))
+                if args.command == 'research' and not args.preview and (not report or any(r.get('status') not in ('completed','skipped') for r in report)):
+                    return 1
+        except ValueError as exc:
+            # Only local curated errors are exposed, never upstream bodies/credentials.
+            parser.error(str(exc))
+        except (TypeError,KeyError,OSError,sqlite3.Error):
+            parser.error('research failed; check schema, configuration and local permissions')
+        return 0
     if args.command == 'census':
         from .economics import RELEASES, download, import_release, load_reference, context
         try:

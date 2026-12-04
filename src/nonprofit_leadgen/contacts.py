@@ -7,7 +7,14 @@ def email_address(value):
     if not isinstance(value,str) or len(value)>254:
         return None
     value=value.strip().casefold()
-    return value if re.fullmatch(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}",value) else None
+    if not re.fullmatch(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}",value):
+        return None
+    local, domain = value.rsplit('@', 1)
+    if len(local)>64 or local.startswith('.') or local.endswith('.') or '..' in local:
+        return None
+    if any(not label or len(label)>63 or label.startswith('-') or label.endswith('-') for label in domain.split('.')):
+        return None
+    return value
 
 
 def observe_contact(db, org_id, email, name, role, source, source_id, url, at, method):

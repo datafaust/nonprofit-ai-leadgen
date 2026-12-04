@@ -135,7 +135,7 @@ See [the M2 implementation report](docs/M2.md) for configuration, methodology, i
 ```bash
 # Preview only; reads the operational database without migrating or writing it:
 uv run nonprofit-leadgen --db data/nonprofits.db rank --campaign business_paid --date 2026-12-04
-# Rehearse M2 persistence and selections on verified isolated copies (current migrations include schema 4):
+# Rehearse M2 persistence and selections on verified isolated copies (current migrations include schema 5):
 uv run python scripts/validate_m2.py
 # Use the isolated.db path printed/reported by the rehearsal:
 uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db rank --campaign business_paid --date 2026-12-04 --persist --adopt-config
@@ -166,3 +166,58 @@ uv run python leads_web.py --db data/validation/REPLACE/isolated.db
 ```
 
 `--economic-mode disabled|residential|commercial|industry` and `--zip-geography` are read-only experiment switches. Persist through the existing versioned configuration/adoption flow; see the report's JSON example. Research viewer filters include derived market, area income range, regional income/establishment-count quartiles and economic mode, with explicit unknowns and income/establishment sorting. Details show units, MOE, raw distribution/suppression values, county approximation warnings and release provenance. ZIP/ZCTA context describes areas, never an organization's budget, staffing or purchasing intent. Category fit, manual decisions and safety gates remain authoritative. Source-use permission review remains unresolved.
+
+## M3: controlled organization research
+
+[The M3 report](docs/M3.md) describes architecture, official OpenRouter references,
+limits, validation and deployment. M3 adds schema 5, structured evidence dossiers,
+research history and optional OpenRouter research. It adds no dependencies. All
+execution is manual through the CLI; the existing viewer reads dossiers and filters
+research status. No sending, scheduling, fit assessment or opportunity recommendations.
+
+The backend sends only the reviewed name, website claim, category, city/state/ZIP,
+organization type and public description to OpenRouter, the explicitly configured
+model provider and hosted search/fetch executors. Notes, outreach history, unrelated
+contacts and Census context remain local. Preview the actual fields first. All
+inventory source-use permissions remain unresolved until individually reviewed;
+technical campaign eligibility alone never grants research permission.
+
+```bash
+# Use an isolated, explicitly migrated database; do not develop on data/nonprofits.db.
+# Export OPENROUTER_API_KEY through your local secret manager; never print it.
+export OPENROUTER_MODEL=openai/gpt-4.1-mini
+uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research --id ORGANIZATION_ID --preview
+# Only after source-use review and operator approval for this organization:
+uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research-authorize --id ORGANIZATION_ID --source-permission approved --external-approved --reason 'Record the source permission basis and public identity review here'
+uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research --id ORGANIZATION_ID --budget 0.25 --request-budget 0.25
+uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research-history --id ORGANIZATION_ID
+uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research-status
+# Human review of evidence and associations precedes each acceptance/selection:
+uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research-prefer --run RUN_ID
+uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research-accept-contacts --run RUN_ID
+```
+
+The model above is a low-cost evaluation candidate, not an evaluated recommendation.
+Override `--model`, `--provider`, `--search-engine`, `--fetch-engine` or corresponding
+`OPENROUTER_*` variables. Native/auto engines are deliberately unavailable in M3:
+their search limits vary by provider. A live capability preflight requires both tool
+and structured-output support for the selected endpoint, without provider fallback.
+Combination quality still needs live evaluation. No API calls occur during preview.
+
+Research defaults to one organization, maximum ten per batch. A campaign batch uses
+`research --campaign business_paid --limit 3 --budget 0.75 --request-budget 0.25`.
+It selects only explicitly authorized, currently eligible candidates and skips prior
+research history. `--force` creates a new run after operator review; it cannot bypass
+permissions, approved provider/executor destinations, suppression, prior-contact holds or an active run. Changing providers/executors requires repeating authorization with the matching service flags. For an abandoned
+request, inspect billing, stop the original process and use `research-status
+--recover-run RUN_ID`; recovery never retries the request. Limits are configurable;
+unknown costs/errors stop the batch, and local reservations cannot cap an in-flight
+charge. Use a separately credit-limited provider key for a stronger spending boundary.
+
+Dossiers, citations, accepted unverified contacts and numeric usage metadata stay in
+local SQLite until manually removed. No automatic retention cleanup or cloud backup
+is added. Provider citations support source provenance, not independent verification;
+model-only URLs, identity differences and information gaps remain explicit. Hosted
+fetching/search privacy, source restrictions and factual associations require human
+review. No live organization research was conducted for M3; synthetic mocked tests
+establish implementation behavior only.

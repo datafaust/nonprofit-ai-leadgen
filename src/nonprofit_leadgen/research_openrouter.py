@@ -1,0 +1,167 @@
+"""OpenRouter adapter: hosted adaptive research, no client-side fetching/tool loop."""
+import json
+import math
+import os
+import re
+import time
+from urllib.parse import quote
+
+import requests
+
+from .research_types import ResearchSettings, ResearchResult, ResearchError
+from .research_schema import DOSSIER_SCHEMA, PROMPT, safe_url
+
+API = 'https://openrouter.ai/api/v1'
+
+
+def _number(value):
+    return value if type(value) in (int,float) and math.isfinite(value) and value >= 0 else None
+
+
+def normalize_usage(data):
+    usage = data.get('usage') or {}
+    if not isinstance(usage, dict):
+        usage = {}
+    tools = usage.get('server_tool_use_details') or usage.get('server_tool_use') or {}
+    if not isinstance(tools, dict):
+        tools = {}
+    cost = _number(usage.get('cost'))
+    return dict(provider=data.get('provider')[:300] if isinstance(data.get('provider'),str) else None,
+        actual_model=data.get('model')[:300] if isinstance(data.get('model'),str) else None,
+        request_id=data.get('id')[:300] if isinstance(data.get('id'),str) else None,
+        input_tokens=_number(usage.get('input_tokens', usage.get('prompt_tokens'))),
+        output_tokens=_number(usage.get('output_tokens', usage.get('completion_tokens'))),
+        search_calls=_number(tools.get('web_search_requests')),
+        tool_calls=_number(tools.get('tool_calls_executed')),
+        actual_cost=cost, estimated_cost=None, cost_kind='actual' if cost is not None else 'unknown',
+        # Only numeric usage metadata: never persist arbitrary provider strings/payloads.
+        usage={k:v for k,v in usage.items() if _number(v) is not None},
+        tool_usage={k:v for k,v in tools.items() if _number(v) is not None})
+
+
+def estimate_usage(metrics, pricing, settings):
+    """Dated rate-based estimate, separate from reported charges. Missing data stays unknown."""
+    if metrics['actual_cost'] is not None:
+        return
+    counts = [metrics.get(k) for k in ('input_tokens','output_tokens','search_calls','tool_calls')]
+    if any(value is None for value in counts):
+        return
+    try:
+        prompt_rate, completion_rate = float(pricing['prompt']), float(pricing['completion'])
+    except (KeyError, TypeError, ValueError):
+        return
+    if not all(math.isfinite(x) and x >= 0 for x in (prompt_rate, completion_rate)):
+        return
+    inputs, outputs, searches, calls = counts
+    fetches = calls - searches
+    if fetches < 0:
+        return
+    search_rate = {'exa':.007,'parallel':.005,'perplexity':.005}[settings.search_engine]
+    fetch_rate = {'exa':.001,'parallel':.001,'openrouter':0}[settings.fetch_engine]
+    metrics.update(estimated_cost=inputs*prompt_rate + outputs*completion_rate + searches*search_rate + fetches*fetch_rate,
+                   cost_kind='estimated', estimate_basis='endpoint token rates; hosted tool rates checked 2026-12-04; excludes credits/discounts')
+
+
+def parse_response(data):
+    metrics = normalize_usage(data)
+    try:
+        if data.get('error') or data.get('status') != 'completed':
+            raise ResearchError('provider_incomplete', metrics=metrics)
+        messages = [x for x in data['output'] if x.get('type') == 'message' and x.get('role') == 'assistant']
+        parts = messages[-1]['content']
+        text = ''.join(p['text'] for p in parts if p.get('type') == 'output_text')
+        citations = []
+        for message in messages:
+            for part in message.get('content', []):
+                for annotation in part.get('annotations', []):
+                    if annotation.get('type') != 'url_citation':
+                        continue
+                    c = annotation.get('url_citation', annotation)
+                    if safe_url(c.get('url')):
+                        citations.append({'url':c['url'], 'title':str(c.get('title',''))[:500], 'origin':'provider_annotation'})
+        return ResearchResult(json.loads(text), citations[:150], metrics)
+    except ResearchError:
+        raise
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError, RecursionError):
+        raise ResearchError('invalid_provider_output', metrics=metrics) from None
+
+
+class OpenRouterBackend:
+    def __init__(self, session=None):
+        self.session = session or requests.Session()
+        self.session.trust_env = False  # Do not forward API credentials via ambient proxies.
+
+    def _request(self, method, path, key, settings, payload=None):
+        start = time.monotonic()
+        for attempt in range(settings.retries + 1):
+            try:
+                with self.session.request(method, API + path,
+                        headers={'Authorization':'Bearer ' + key, 'Content-Type':'application/json',
+                                 'User-Agent':'QTB-OrganizationResearch/1'},
+                        json=payload, timeout=(10, settings.timeout), allow_redirects=False, stream=True) as response:
+                    # Only explicit rate-limit rejection can be retried. Never retry timeouts/5xx.
+                    if response.status_code == 429 and attempt < settings.retries:
+                        time.sleep(min(2 ** attempt, 4))
+                        continue
+                    if response.status_code != 200:
+                        raise ResearchError('provider_http_' + str(response.status_code),
+                            uncertain=method == 'POST' and response.status_code >= 500,
+                            metrics={'retry_count':attempt})
+                    chunks, size = [], 0
+                    for chunk in response.iter_content(16384):
+                        size += len(chunk)
+                        if size > settings.max_response_bytes or time.monotonic() - start > settings.timeout:
+                            raise ResearchError('response_limit', uncertain=method == 'POST')
+                        chunks.append(chunk)
+                    data = json.loads(b''.join(chunks))
+                    if not isinstance(data, dict):
+                        raise ValueError()
+                    return data, attempt
+            except ResearchError:
+                raise
+            except requests.RequestException:
+                raise ResearchError('provider_transport_error', uncertain=method == 'POST') from None
+            except (ValueError, UnicodeError, RecursionError):
+                raise ResearchError('invalid_provider_json', uncertain=method == 'POST') from None
+
+    def research(self, organization, settings):
+        settings.validate()
+        key = os.environ.get('OPENROUTER_API_KEY', '')
+        if not key or not re.fullmatch(r'[A-Za-z0-9_.-]{12,512}', key):
+            raise ResearchError('missing_or_invalid_openrouter_key')
+        # Capability support varies by endpoint. Fail closed rather than dropping JSON/tools.
+        catalog, _ = self._request('GET', '/models/' + quote(settings.model, safe='/') + '/endpoints', key, settings)
+        try:
+            endpoints = catalog['data']['endpoints']
+            if not isinstance(endpoints,list):
+                raise TypeError()
+            supported = [e for e in endpoints if e.get('provider_name','').casefold() == settings.provider.casefold()
+                         and {'tools','structured_outputs'} <= set(e.get('supported_parameters', []))]
+        except (KeyError, TypeError, AttributeError):
+            raise ResearchError('invalid_capability_response') from None
+        if not supported:
+            raise ResearchError('model_provider_capabilities_unavailable')
+        user = json.dumps({'quoted_organization_claims': organization}, ensure_ascii=True)
+        if len(user.encode()) > settings.max_input_bytes:
+            raise ResearchError('research_input_limit')
+        payload = dict(model=settings.model,
+            provider=dict(only=[settings.provider], allow_fallbacks=False, require_parameters=True, data_collection='deny', zdr=True),
+            input=[{'role':'system','content':PROMPT}, {'role':'user','content':user}],
+            tools=[{'type':'openrouter:web_search','parameters':dict(engine=settings.search_engine,
+                       max_uses=settings.max_searches, max_results=settings.max_results,
+                       max_total_results=settings.max_searches * settings.max_results, search_context_size='low')},
+                   {'type':'openrouter:web_fetch','parameters':dict(engine=settings.fetch_engine,
+                       max_uses=settings.max_fetches, max_content_tokens=4000)}],
+            max_tool_calls=settings.max_tool_calls, max_output_tokens=settings.max_output_tokens,
+            text={'format':dict(type='json_schema', name='organization_dossier_v1', strict=True, schema=DOSSIER_SCHEMA)})
+        data, retries = self._request('POST', '/responses', key, settings, payload)
+        result = parse_response(data)
+        estimate_usage(result.metrics, supported[0].get('pricing', {}), settings)
+        result.metrics['retry_count'] = retries
+        return result
+
+
+def backend_for(name):
+    if name != 'openrouter':
+        raise ValueError('unsupported research backend')
+    return OpenRouterBackend()

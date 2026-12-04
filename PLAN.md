@@ -1,6 +1,6 @@
 # QTB business development roadmap
 
-M0 architecture audit: complete. M0.1 repository baseline and database inventory: complete (PR #2). M1 unified business lead foundation: complete, deployed locally 2026-12-03. M1.1 dynamic category filtering: merged in PR #4 on 2026-12-04; runtime deployment unverified (no running viewer). Main matches origin/main at a03fae7 (M2 PR #5 merged 2026-12-04). M1 merged in PR #3; operational schema and inventory confirmed read-only.
+M0/M0.1 architecture and baseline are complete. M1 is merged and deployed locally. M1.1, M2 and M2.1 are merged (PRs #4, #5 and #6). Main/origin matched `48b34dc` at M3 start on 2026-12-04. Operational read-only verification: schema 2, 38,065 organizations, 36,811 campaign memberships; M2/M2.1 remain undeployed and no viewer process was found. Historical deployment statements below describe their milestone-time observations; this paragraph is the current status.
 
 Retain Python, SQLite at data/nonprofits.db, Flask/Jinja, the existing CLI and Ollama. Use simple independently testable functions and plain Python orchestration; design incremental resumable processing when implemented. Future scheduling uses systemd. Keep Procurement Guru and Job Miner separate. No new frameworks, external services, or sending in M1. Human review of outbound communications persists.
 
@@ -11,18 +11,21 @@ Retain Python, SQLite at data/nonprofits.db, Flask/Jinja, the existing CLI and O
 | M1 | Unified business lead foundation — complete, deployed locally |
 | M1.1 | Dynamic organization category filtering — merged; runtime deployment unverified |
 | M2 | Deterministic qualification, category prioritization and research queue — merged PR #5; operational schema 2, deployment pending |
-| M2.1 | Census economic/geographic enrichment — implemented and validated; unmerged PR, deployment separate |
-| M3 | Organization research and evidence gathering |
-| M4 | AI business fit assessment and contact discovery |
-| M4.1 | Conditional LangGraph evaluation against plain Python |
-| M5 | Technical opportunity identification and ranking |
+| M2.1 | Census economic/geographic enrichment — merged PR #6; operational deployment pending |
+| M3 | Shared research foundation, structured research dossiers and OpenRouter backend |
+| M3.1 | Live research evaluation, model comparison, prompt refinement and cost optimization |
+| M3.2 | Optional local Ollama research backend |
+| M3.3 | Optional hybrid website scraper and AI research backend |
+| M4 | Contact discovery refinement, verification and decision-maker assessment |
+| M4.1 | Conditional LangGraph evaluation, only if justified |
+| M5 | Business fit assessment and top-three technical opportunity recommendations |
 | M6 | Personalized outreach generation and independent QA |
-| M7 | Gmail integration and human review queue |
-| M8 | Nightly automation, scheduling, failure recovery |
-| M9 | Google Sheets synchronization and outreach tracking |
-| M10 | Automated campaign-driven discovery |
-| M11 | Reply tracking, follow-ups, conversion analytics |
-| M12 | Secure remote access and conversational management — future |
+| M7 | Gmail integration and human review |
+| M8 | Nightly execution, scheduling, budgets and recovery |
+| M9 | Google Sheets synchronization |
+| M10 | Automated campaign-driven lead discovery |
+| M11 | Reply tracking, follow-ups and conversion analytics |
+| M12 | Secure remote access and conversational campaign management |
 
 This is a living plan, not a commitment to unnecessary features. M1 uses additive ordered transactional migrations, canonical contacts with provenance, configurable versioned campaigns and memberships, and two local source-specific importers. Validate on a verified backup restored to an isolated database; never auto-migrate operational data. Local imports and human-entered values are untrusted data; no network or inference during imports.
 
@@ -119,3 +122,27 @@ Limitations: ZIP/ZCTA/county matching is approximate; no address verification. M
 Recommended M3: resolve source permissions and identity/prior-contact review first; begin a small explicitly authorized, resumable organization-evidence batch using verified domains, bounded network controls, timestamps and verification status, with operator review. Evaluate evidence yield before expanding. Keep source facts, area economic context and later AI hypotheses separate. M4 handles AI assessment/contact discovery; M4.1 evaluates LangGraph only when plain Python needs justify it. Retain the full existing M3–M8 onward roadmap.
 
 Delivery: implementation commit `654059e` on `feature/m2.1-census-enrichment`; [PR #6](https://github.com/datafaust/nonprofit-ai-leadgen/pull/6) targets main and remains unmerged. Operational database remains schema 2 and byte-identical. Existing user `.gitignore` changes remain uncommitted.
+
+
+## M3 implementation plan — before code, 2026-12-04
+
+Rechecked main/origin at `48b34dc`, PR #6 merged. Operational database remains schema 2: 38,065 organizations and 36,811 memberships; no Census tables and no running viewer found. No operational migration or development writes permitted. Baseline: 233 passed in 9.12 s. Preserve user `.gitignore` edits. M2.1 completed deterministic configurable category priorities, economic ranking and diversified queues with no added dependencies. Historical isolated validation: 7,527 A/A+ prospects, approximately 99.81% business geographic classification, 97.47% published median household income and 99.21% ZIP Business Patterns coverage. Census coverage cannot be recomputed on the undeployed operational schema; recheck retained isolated artifacts read-only where available.
+
+Next objective: organization-specific evidence supporting future personalized commercial outreach. Sequence: verify official OpenRouter capabilities/pricing/privacy; implement a small shared research interface, versioned prompt/schema, strict validation and provenance; additive research history/authorization/preference persistence; OpenRouter server-side search/fetch backend; bounded serial CLI execution, explicit recovery and accepted contact observations; escaped existing viewer; synthetic mocked integration/security tests and full regression; documentation, simplicity review, commit/push/unmerged PR. M3.2/M3.3 are optional experiments, never prerequisites.
+
+Trust boundaries: minimal allowlisted public organization identity leaves the machine only after current technical, source-permission and organization/operator authorization checks. Destination is OpenRouter, configured inference provider and search/fetch executor. Private notes, outreach history, contacts and Census economics stay local. Model/tool/source results are untrusted JSON; factual findings require evidence references; provider citations do not establish independent verification. No arbitrary client URL fetch, source instruction execution, additional dependencies, worker pool, scheduler, outreach or automatic inventory authorization. No live calls without organization/source permission and agreed budget. Unknown or uncertain billed outcomes reserve the full per-request allowance and stop the batch. Development uses synthetic databases only.
+
+
+## M3 implementation results — 2026-12-04
+
+Implemented shared `research(organization, settings) -> ResearchResult` conventions, explicit OpenRouter selection, prompt `organization-research-1`, bounded version-1 JSON dossier validation, normalized provider citations versus model-reported sources, additive transactional schema 5 research authorizations/history/preference, current M2 eligibility rechecks and separately audited source/operator grants bound to approved external destinations, serial bounded CLI research/preview/recovery, idempotent operator-accepted unverified contacts and existing escaped viewer dossiers/history/status filters. Canonical email syntax checks were tightened centrally; existing contacts are never rewritten. No dependencies/frameworks, future backend stubs, sending, scheduling, fit/opportunity assessment or operational migration.
+
+Official OpenRouter documentation confirms adaptive hosted search/fetch server tools, endpoint-specific structured output, aggregate usage/cost and provider/privacy limitations. Initial configurable evaluation candidate: `openai/gpt-4.1-mini`, pinned OpenAI, hosted Exa search/fetch. No runtime model default or fallback; current endpoint support is checked before inference. Inference ZDR/data-collection restrictions do not guarantee third-party search/fetch retention. Public model catalog discovery used no organization data or credentials. Live authorization and budget are absent; no live organization research occurred.
+
+Fresh read-only operational ranking independently reconfirmed 36,806 paid-business memberships, 36,792 technically eligible, 12 prior-contact holds, two identity reviews and 7,527 A/A+. Rechecked retained M2.1 aggregate counts reproduce geography 99.81%, median income 97.47% and ZBP 99.21%; operational Census remains undeployed. Operational schema remains 2 and SHA-256 remains `4b4257b446c54b91a36003eb6dd2fc0599d274a1e141a085bc74096c39aa842d`, byte-identical to baseline and prior M2.1 report. All persistence/migration/backup/restore tests used synthetic databases, never operational destination data.
+
+Final automated validation: **322 passed in 11.87 s** (baseline 233), including 89 new research cases; focused result recorded in [M3 report](docs/M3.md). Dependency compatibility, unchanged lockfile and whitespace checks passed. No advisory vulnerability scan or real provider-quality claim. Simplicity/security review retained ordinary functions, one backend and only two new tables. User `.gitignore` changes remain uncommitted.
+
+Limitations: source-use permissions require individual documented review; operator grants and explicit spending allowances precede every live batch. Local reservations/timeouts cannot hard-cap in-flight charges or remote execution. Provider citations are not independent verification; semantic truth/identity/contact ownership and reported website coverage require human review. Failed/uncertain histories require explicit `--force` after review; interrupted requests are never retried automatically. Conservative name/domain matching can flag legitimate aliases. Name-only contacts remain observation-scoped; M4 refines identities/verification/recipients. No deployment or operational authorization was performed.
+
+Recommended M3.1: begin with one-to-three explicitly authorized public identities on an isolated database; validate actual adaptive searching, page coverage, sources, contact associations, JSON completion, total charge and runtime. Then freeze inputs/prompt/budgets and compare two or three compatible models on a small diverse manually adjudicated cohort, separating prompt tuning and held-out evaluation. Optimize total cost per usable, evidence-supported dossier. Preserve all runs and unknowns. M3.2/M3.3 remain optional experiments; M4 contact refinement precedes M5 business-fit/opportunity recommendations. See [M3 report](docs/M3.md) for source links, examples, exact commands, test evidence, security review and deployment/rollback.
