@@ -111,6 +111,8 @@ CSV downloads come only from fixed NYC Open Data API endpoints over HTTPS, reque
 
 Source-reported website and phone values are **unverified**. A listed URL is never fetched in Phase 1. No general organizational email is supplied by these fields. The women’s directory may be stale; verify contacts and organization status manually before outreach. Exact identity matching may leave real duplicates separate, by design. A website is only stored as a source claim, not proof of domain ownership.
 
+Phone normalization removes numeric `.0` suffixes and formats US numbers as `212-555-0100` or `1-212-555-0100`, preserving a supplied country code. Other accepted phone formats, including extensions, retain their source formatting. Formatting does not verify a number.
+
 The fixed API request has a 50,000-row limit; ingestion fails if that limit is reached, so pagination must be added before larger datasets are supported. The downloader rejects non-public DNS answers and redirects, but DNS resolution is not pinned to the connection, so DNS rebinding remains a limitation. Human review and a dependency vulnerability scan are recommended before sensitive deployment.
 
 The CLI prints counts and error types, not raw records. Raw downloaded CSV is held in memory and not persisted. Any generated CSV may contain publicly listed contact details; handle it as local research data. Review the source terms and applicable outreach requirements before using the results.

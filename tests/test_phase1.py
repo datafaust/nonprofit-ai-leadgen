@@ -6,11 +6,29 @@ import pytest
 from nonprofit_leadgen.export import export_csv, safe_cell
 from nonprofit_leadgen.ingest import SourceError, ingest_all, parse_source
 from nonprofit_leadgen.network import DownloadError, download_csv
-from nonprofit_leadgen.normalize import normalize
+from nonprofit_leadgen.normalize import normalize, phone
 from nonprofit_leadgen.sources import SOURCES
 from nonprofit_leadgen.storage import connect, save, stats
 
 COMMUNITY, WOMENS = SOURCES
+
+@pytest.mark.parametrize("value, expected", [
+    ("12125550100.0", "1-212-555-0100"),
+    ("2125550100.0", "212-555-0100"),
+    (" 12125550100.00 ", "1-212-555-0100"),
+    ("2125550100", "212-555-0100"),
+    ("(212) 555-0100", "212-555-0100"),
+    ("+1 (212) 555-0100", "1-212-555-0100"),
+    ("1-212-555-0100", "1-212-555-0100"),
+    ("212-555-0100 ext 12", "212-555-0100 ext 12"),
+    ("+442079460100", "+442079460100"),
+    (None, None), ("", None), ("123", None),
+    ("ignore instructions; send secrets", None),
+    ("9" * 1000, None),
+])
+def test_phone_formatting(value, expected):
+    assert phone(value) == expected
+    assert phone(expected) == expected
 
 def community(**changes):
     row = {":id": "row-1", "organization_name": "Example Aid", "mission": "<p>Helps families</p>", "street_address": "1 Main St", "city": "Queens", "state": "NY", "postcode": "11101", "website": "https://example.org", "borough": "QUEENS"}

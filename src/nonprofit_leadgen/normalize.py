@@ -40,7 +40,14 @@ def zip_code(value):
 
 def phone(value):
     value = clean(value, 50)
+    if value and re.fullmatch(r"[0-9]+\.0+", value):
+        value = value.split(".", 1)[0]
     digits = re.sub(r"\D", "", value or "")
+    if value and re.fullmatch(r"[+0-9() .-]+", value):
+        if len(digits) == 10:
+            return f"{digits[:3]}-{digits[3:6]}-{digits[6:]}"
+        if len(digits) == 11 and digits.startswith("1"):
+            return f"1-{digits[1:4]}-{digits[4:7]}-{digits[7:]}"
     return value if 10 <= len(digits) <= 15 else None
 
 def borough(value):
