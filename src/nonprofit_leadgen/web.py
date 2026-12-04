@@ -8,10 +8,10 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from flask import Flask, abort, redirect, render_template, request, url_for
+from flask import Flask, abort, current_app, g, redirect, render_template, request, url_for
 
 from .campaigns import enroll
-from .categories import CATEGORIES, CATEGORY_FILTER, normalize_category
+from .categories import UNCATEGORIZED, category_counts_by_type, category_filter, normalize_category
 from .migrations import read_only as _connect_read_only
 from .normalize import BOROUGHS
 from .outreach import DraftError, LENGTHS, OBJECTIVES, TONES, generate_draft, list_installed_models, preferred_model
@@ -45,6 +45,8 @@ def _website_href(value):
 
 def _list_state():
     """Allowlisted local list navigation state from untrusted query parameters."""
+    if 'lead_list_state' in g:
+        return g.lead_list_state
     query = request.args.get("q", "", type=str).strip()
     if len(query) > MAX_QUERY_LENGTH:
         abort(400)
@@ -52,10 +54,6 @@ def _list_state():
     if borough and borough.casefold() not in BOROUGHS:
         abort(400)
     borough = BOROUGHS.get(borough.casefold(), "")
-    try:
-        category = normalize_category(request.args.get("category", ""))
-    except ValueError:
-        abort(400)
     website_status = request.args.get("website_status", "", type=str).strip()
     if website_status not in ("", "reachable"):
         abort(400)
@@ -70,7 +68,15 @@ def _list_state():
         abort(400)
     if any(len(extra[key])>64 or any(not (ch.isascii() and (ch.isalnum() or ch=='_')) for ch in extra[key]) for key in ('source','campaign')):
         abort(400)
-    return dict(**extra, q=query, borough=borough, category=category, website_status=website_status, email_status=email_status, page=page)
+    # One discovery query per request, reused by validation, rendering and navigation.
+    with closing(_connect_read_only(current_app.config['LEAD_DB_PATH'])) as db:
+        g.category_counts = category_counts_by_type(db)
+    try:
+        category = normalize_category(request.args.get('category', ''), g.category_counts[''])
+    except ValueError:
+        abort(400)
+    g.lead_list_state = dict(**extra, q=query, borough=borough, category=category, website_status=website_status, email_status=email_status, page=page)
+    return g.lead_list_state
 
 
 def create_app(db_path="data/nonprofits.db"):
@@ -80,6 +86,7 @@ def create_app(db_path="data/nonprofits.db"):
     # Existing databases require explicit migration before viewer startup.
     connect(path).close()
     app = Flask(__name__)
+    app.config["LEAD_DB_PATH"] = path
     app.jinja_env.filters["website_href"] = _website_href
     app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost"]
     app.config["MAX_CONTENT_LENGTH"] = 12_000
@@ -120,8 +127,9 @@ def create_app(db_path="data/nonprofits.db"):
             filters.append("o.borough = ?")
             params.append(borough)
         if state["category"]:
-            filters.append(CATEGORY_FILTER)
-            params.append(state["category"])
+            predicate, values = category_filter(state["category"])
+            filters.append(predicate)
+            params.extend(values)
         if website_status == "reachable":
             filters.append("""(SELECT w.status FROM website_checks w
                               WHERE w.organization_id=o.organization_id AND w.claimed_url=o.website
@@ -159,7 +167,9 @@ def create_app(db_path="data/nonprofits.db"):
                 "FROM organizations o" + where + " ORDER BY o.name COLLATE NOCASE, o.organization_id LIMIT ? OFFSET ?",
                 (*params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
             ).fetchall()
-        return render_template("leads.html", state=state, campaign_options=campaign_options, source_options=source_options, leads=rows, total=total, page=page, pages=pages, q=query, borough=borough, boroughs=BOROUGHS.values(), category=state["category"], categories=CATEGORIES, website_status=website_status, email_status=email_status)
+        counts = g.category_counts[state['organization_type']]
+        categories = sorted((label for label in counts if label is not None), key=lambda label: (label.casefold(), label))
+        return render_template("leads.html", category_counts=counts, uncategorized=UNCATEGORIZED, state=state, campaign_options=campaign_options, source_options=source_options, leads=rows, total=total, page=page, pages=pages, q=query, borough=borough, boroughs=BOROUGHS.values(), category=state["category"], categories=categories, website_status=website_status, email_status=email_status)
 
     def detail_page(lead_id, error=None, form=None, models=None, contact_error=None):
         if len(lead_id) > 64:
