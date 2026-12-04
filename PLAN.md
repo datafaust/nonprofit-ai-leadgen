@@ -1,3 +1,42 @@
+## M3.1b.5 — balanced research and low reasoning evaluation (complete)
+
+One authorized Run 8 completed with GPT-5.4 Mini/prompt v3/schema 1, explicit low
+reasoning/private text excluded, search/fetch/results/steps 6/10/4/16, derived total
+results 24, completion 12,000, timeout 300, retries 0. Existing bounds/CLI suffice;
+no production change, dependency, schema, defaults, prompt or deployment change.
+Exact prepared and actual request comparisons match: six intended differences from
+Run 6 and effort plus five limits from Run 7; input/date/routing/privacy unchanged.
+Fresh official compatibility/pricing supports the $0.2185 conservative planning case
+within the unchanged $0.25 allowance, without claiming a remote monetary cap.
+
+Actual OpenAI/model confirmed; 264 reasoning tokens, 3,845 aggregate completion,
+21,666 input/10,112 cached, 7 reported searches against 6, 9/9 aggregate tools
+against 16, unknown independent fetches. Complete 14,091-byte dossier, stop/stop,
+shared validation/references and offline replay pass. All four priority leaders
+retained; nine leaders total, three individual service/press candidates, only one
+complete correctly sourced triple. No executive email or independent external
+corroboration; one substantive digital mechanism. Operational detail regresses.
+
+Provisional quality 65/100 versus Run 6's 66; selected retained associations 16/29
+(55.2%) versus 14/31 (45.2%), one wrong page, twelve incomplete observations,
+three old recent items. No demonstrated factual contradiction in selected sample;
+not an overall error rate. Human-reviewed business-analysis starting point, with
+limited safe factual subset; not suitable for unreviewed automated analysis/outreach.
+Active human-review time unknown. Recommend a meaningfully different separate
+research/evidence-extraction evaluation using retained material, then diverse
+organizations after reliability improves; no next experiment automatically run.
+
+Actual $0.07072640 (+31.26% versus Run 6), 22.026s (+21.82%); remaining authorized
+$1.55589250. Verified mode-0600 schema-6 backup before writes. Runs 1–7/all twenty
+other tables, operational database, both imports and 126 previous manifest artifacts
+unchanged; no contact acceptance/preference. Integrity/FK and offline/viewer checks
+pass without network/listener/writes. Baseline full 428 passed, focused 183 passed;
+dependency compatibility/lock/whitespace passed; no advisory scan. Original dossier,
+complete citations/evidence and separate review stay local under data/validation/m317/.
+See [full comparison, limitations and security review](docs/M3.1b.5.md). Scoped docs
+committed/pushed on feature/m3-organization-research; PR #7 remains open/unmerged.
+Pre-existing PLAN/.gitignore/untracked report edits preserved outside the commit.
+
 ## M3.1b.4 — research reasoning effort evaluation (complete)
 
 Added optional explicit reasoning_effort/CLI selection, numeric reasoning/cache usage
