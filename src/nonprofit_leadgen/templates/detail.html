@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% from "links.html" import website_link %}
-{% block title %}{{ lead.name }}{% endblock %}
+{% block title %}{{ lead.name }}<section class="panel"><h2>ZIP/ZCTA economic context</h2>
+<p>{{ economic_context.warning }} These statistics describe areas, not this organization's revenue, staffing or budget. Payroll per employee is an approximate area labor-cost indicator, not salary or FTE compensation. Employer establishments exclude businesses without paid employees.</p>
+<dl>{% for key,value in economic_context.items() %}{% if key not in ('income_distribution','industry_sizes') %}<dt>{{ key|replace('_',' ') }}</dt><dd>{{ value if value is not none else 'Unknown / unavailable' }}</dd>{% endif %}{% endfor %}</dl>
+<details><summary>Underlying household counts, margins of error and original size flags</summary><pre>{{ economic_context.income_distribution|tojson(indent=2) }}</pre><pre>{{ economic_context.industry_sizes|tojson(indent=2) }}</pre></details>
+{% for release in economic_releases %}<p>{{ release.release_id }} · {{ release.vintage }} · retrieved {{ release.retrieved_at }} · SHA-256 {{ release.checksum }} · {{ release.source_url }}</p>{% endfor %}
+</section>
+{% endblock %}
 {% block content %}
 <div class="back-row"><a href="{{ results_url }}">← Back to results</a></div>
 <section class="detail-header"><p class="eyebrow">Organization detail</p><h1>{{ lead.name }}</h1><p class="subtle">{{ lead.category or 'Category not listed' }}{% if lead.borough %} · {{ lead.borough }}{% endif %}</p></section>

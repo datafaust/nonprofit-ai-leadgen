@@ -3,6 +3,8 @@ import argparse
 import csv
 import json
 import sqlite3
+import zipfile
+import requests
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -44,6 +46,11 @@ def main(argv=None):
         imp.add_argument('--dry-run',action='store_true')
         if command == 'import-tracker':
             imp.add_argument('--mapping',help='JSON object mapping canonical field names to CSV headers')
+    census = sub.add_parser('census', help='Pinned public reference acquisition/import/status; local only')
+    census.add_argument('action', choices=('download','import','status'))
+    census.add_argument('--release', choices=('acs-2024','zbp-2023','industry-2023'))
+    census.add_argument('--directory',default='data/census')
+    census.add_argument('--dry-run',action='store_true')
     sub.add_parser('import-results', help='Aggregate import summaries and conflict reasons')
     campaigns = sub.add_parser('campaigns')
     campaigns.add_argument('--load', help='Load immutable versioned JSON profiles')
@@ -55,6 +62,8 @@ def main(argv=None):
         ranking.add_argument('--campaign', required=True)
         ranking.add_argument('--date', required=True, help='Explicit YYYY-MM-DD evaluation date')
         ranking.add_argument('--config', default=str(CONFIG_PATH))
+        ranking.add_argument('--economic-mode',choices=('disabled','residential','commercial','industry'),help='Read-only experiment; persistence requires a versioned config')
+        ranking.add_argument('--zip-geography',action='store_true',help='Read-only ZIP geography experiment')
         if command == 'rank':
             ranking.add_argument('--persist', action='store_true')
             ranking.add_argument('--adopt-config', action='store_true', help='Explicitly adopt config through a new campaign profile version')
@@ -78,6 +87,31 @@ def main(argv=None):
     suppression.add_argument('--reason',required=True)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
+    if args.command == 'census':
+        from .economics import RELEASES, download, import_release, load_reference, context
+        try:
+            if args.action=='download':
+                if not args.release:
+                    raise ValueError('release required')
+                print(json.dumps([download(k,args.directory) for k in RELEASES[args.release][1]]))
+            elif args.action=='import':
+                with connect(args.db) as db:
+                    print(json.dumps(import_release(db,args.release,args.directory,args.dry_run)))
+            else:
+                with read_only(args.db) as db:
+                    refs=load_reference(db)
+                    from collections import Counter
+                    coverage=Counter()
+                    for row in db.execute('SELECT zip_code FROM organizations'):
+                        c=context(dict(row),refs)
+                        for k in ('acs_match','zbp_match'):
+                            coverage[k]+=int(c[k])
+                        coverage['usable_income']+=int(c['income_status']=='published')
+                    releases=[dict(r) for r in db.execute('SELECT * FROM geo_data_releases')] if version(db)>=4 else []
+                    print(json.dumps({'releases':releases,'coverage':dict(coverage),'thresholds':refs['thresholds']}))
+        except (ValueError,OSError,sqlite3.Error,csv.Error,UnicodeError,zipfile.BadZipFile,requests.RequestException):
+            parser.error('Census operation failed; check pinned release/files/schema; import rolled back')
+        return 0
     if args.command == 'migrate':
         if args.status:
             with read_only(args.db) as db:
@@ -110,6 +144,10 @@ def main(argv=None):
                     print('Global suppression updated; rerank to refresh stored results')
                 else:
                     config=load_config(args.config)
+                    if args.economic_mode is not None or args.zip_geography:
+                        if writing:
+                            raise ValueError('persist experiments through a versioned configuration')
+                        config=dict(config,economics={**config.get('economics',{}),'geography':args.zip_geography or config.get('economics',{}).get('geography',False),'mode':args.economic_mode or 'disabled'})
                     results,changed=rank_campaign(db,args.campaign,config,args.date,persist=getattr(args,'persist',False),adopt=getattr(args,'adopt_config',False))
                     if args.command == 'research-queue':
                         allocations=json.loads(args.allocations) if args.allocations else None

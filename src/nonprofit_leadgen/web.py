@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 
 from flask import Flask, abort, current_app, g, redirect, render_template, request, url_for
 
-from .qualification import OUTCOMES, PRIORITIES, load_config, rank_campaign, select_batch, set_override, suppress, validate_config
+from .economics import context, load_reference
+from .qualification import enriched_geography, OUTCOMES, PRIORITIES, load_config, rank_campaign, select_batch, set_override, suppress, validate_config
 from .campaigns import enroll
 from .categories import UNCATEGORIZED, category_counts_by_type, category_filter, normalize_category
 from .migrations import read_only as _connect_read_only
@@ -135,6 +136,12 @@ def create_app(db_path="data/nonprofits.db"):
                         if not stored:
                             raise ValueError()
                         config=json.loads(stored[0]); validate_config(config)
+                economic_mode=request.args.get('economics','disabled')
+                zip_geography=request.args.get('zip_geography','no')
+                if economic_mode not in ('disabled','residential','commercial','industry') or zip_geography not in ('yes','no'):
+                    raise ValueError()
+                # Read-only experiment; no profile adoption or saved configuration mutation.
+                config=dict(config,economics={**config.get('economics',{}),'geography':zip_geography=='yes','mode':economic_mode})
                 rows,_=rank_campaign(db,campaign,config,evaluation)
                 names=dict(db.execute('SELECT organization_id,name FROM organizations'))
             eligibility=request.args.get('eligibility','')
@@ -143,7 +150,18 @@ def create_app(db_path="data/nonprofits.db"):
             category=request.args.get('category','')
             industry=request.args.get('industry','')
             order=request.args.get('sort','rank')
-            if eligibility not in ('',*OUTCOMES) or priority not in ('',*PRIORITIES) or order not in ('rank','category','geography','readiness') or any(len(v)>300 for v in (market,category,industry)):
+            income_min=float(request.args.get('income_min') or 0)
+            income_max=float(request.args.get('income_max') or 1e12)
+            income_tier=request.args.get('income_tier','')
+            commercial_tier=request.args.get('commercial_tier','')
+            if not 0<=income_min<=income_max<=1e12 or income_tier not in ('','1','2','3','4','unknown') or commercial_tier not in ('','1','2','3','4','unknown'):
+                raise ValueError()
+            def economic_match(r):
+                c=r['economic_context']
+                income=c['income']
+                return ((not request.args.get('income_min') and not request.args.get('income_max')) or (c['income_status']=='published' and income is not None and income_min<=income<=income_max)) and (not income_tier or str(c['income_quartile'] or 'unknown')==income_tier) and (not commercial_tier or str(c['establishments_quartile'] or 'unknown')==commercial_tier)
+            rows=[r for r in rows if economic_match(r)]
+            if eligibility not in ('',*OUTCOMES) or priority not in ('',*PRIORITIES) or order not in ('rank','category','geography','readiness','income','establishments') or any(len(v)>300 for v in (market,category,industry)):
                 raise ValueError()
             markets=sorted({r['geography'] for r in rows})
             industries=sorted({r['industry'] for r in rows})
@@ -153,7 +171,9 @@ def create_app(db_path="data/nonprofits.db"):
                 rows=select_batch(rows,limit=limit,category=category or None,industry=industry or None,geography=market or None,minimum=priority or None,diversify=request.args.get('diversify')=='yes')
             else:
                 rows=[r for r in rows if (not eligibility or r['eligibility']==eligibility) and (not priority or r['priority']==priority) and (not market or r['geography']==market) and (not category or category in r['categories']) and (not industry or industry==r['industry']) and r['research_readiness']>=ready]
-            if order=='geography':
+            if order in ('income','establishments'):
+                rows.sort(key=lambda r:(r['economic_context'][order] is None,-(r['economic_context'][order] or 0),r['rank']))
+            elif order=='geography':
                 rows.sort(key=lambda r:(r['geography'],r['rank']))
             elif order=='readiness':
                 rows.sort(key=lambda r:(-r['research_readiness'],r['rank']))
@@ -269,6 +289,13 @@ def create_app(db_path="data/nonprofits.db"):
             observations=db.execute('SELECT * FROM lead_observations WHERE organization_id=? ORDER BY observed_at DESC',(lead_id,)).fetchall()
             observations=[dict(row, payload=json.loads(row['payload_json'])) for row in observations]
             issues=db.execute('SELECT reason,source,source_record_id,details_json FROM import_issues WHERE (source,source_record_id) IN (SELECT source,source_record_id FROM source_records WHERE organization_id=?)',(lead_id,)).fetchall()
+            refs=load_reference(db)
+            category=(lead['category'] or '').casefold()
+            from .economics import NAICS
+            economic_context=context(dict(lead),refs,category if category in NAICS else None)
+            market,geo_warnings=enriched_geography(dict(lead),load_config(),economic_context)
+            economic_context.update(geographic_classification=market,geographic_warnings=geo_warnings)
+            economic_releases=[dict(r) for r in db.execute('SELECT * FROM geo_data_releases')] if refs['acs'] or refs['zbp'] or refs['industry'] else []
             selected = request.args.get("draft", type=int)
             draft = db.execute("SELECT * FROM outreach_drafts WHERE draft_id=? AND organization_id=?", (selected, lead_id)).fetchone() if selected else None
             if selected and draft is None:
@@ -282,7 +309,7 @@ def create_app(db_path="data/nonprofits.db"):
                 model_error = str(exc)
         if not models and model_error is None:
             model_error = "No writing models are installed in Ollama. Install one manually, then reload."
-        return render_template("detail.html", canonical_contacts=canonical_contacts, memberships=memberships, observations=observations, issues=issues, campaign_options=campaign_options, lead=lead, sources=sources, checks=checks, website_emails=website_emails,
+        return render_template("detail.html", economic_context=economic_context, economic_releases=economic_releases, canonical_contacts=canonical_contacts, memberships=memberships, observations=observations, issues=issues, campaign_options=campaign_options, lead=lead, sources=sources, checks=checks, website_emails=website_emails,
                                drafts=drafts, draft=draft, warnings=json.loads(draft["warnings_json"]) if draft else [],
                                objectives=OBJECTIVES, tones=TONES, lengths=LENGTHS, csrf_token=app.config["DRAFT_CSRF_TOKEN"],
                                models=models, default_model=preferred_model(models), model_error=model_error,

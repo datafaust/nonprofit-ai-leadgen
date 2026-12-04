@@ -1,12 +1,12 @@
 # QTB local business lead foundation
 
-The existing nonprofit application now supports local private-business and curated tracker imports, canonical contacts, campaigns, and preserved outreach history. The operational database remains `data/nonprofits.db`. M1 is deployed locally. M1.1 dynamic category filtering is implemented for PR review; its deployment is separate.
+The existing nonprofit application now supports local private-business and curated tracker imports, canonical contacts, campaigns, and preserved outreach history. The operational database remains `data/nonprofits.db`. M1 is deployed locally. M1.1 and M2 are merged. Operational M2 deployment remains pending; the canonical database is schema 2.
 
 See [M1 inventory, validation, commands, deployment and rollback](docs/M1.md) and the [living roadmap](PLAN.md). Existing databases require explicit `uv run nonprofit-leadgen --db PATH migrate` after a verified backup; opening the viewer or running an import will not silently migrate legacy data. Rehearse with an isolated restored copy first. Imported leads remain unreviewed, and outreach is always human-reviewed.
 
 # Nonprofit AI Lead Generator
 
-The project provides a local Python CLI for importing two public NYC datasets, normalizing records, storing provenance in SQLite, and exporting safe CSV. A local web viewer displays leads and creates editable outreach drafts with Ollama. Manually invoked commands check website reachability and extract public general contact inboxes. The application does not score leads or send messages.
+The project provides a local Python CLI for importing two public NYC datasets, normalizing records, storing provenance in SQLite, and exporting safe CSV. A local web viewer displays leads and creates editable outreach drafts with Ollama. Manually invoked commands check website reachability and extract public general contact inboxes. Deterministic campaign ranking supports local research previews. The application never sends messages.
 
 ## Setup and commands
 
@@ -135,7 +135,7 @@ See [the M2 implementation report](docs/M2.md) for configuration, methodology, i
 ```bash
 # Preview only; reads the operational database without migrating or writing it:
 uv run nonprofit-leadgen --db data/nonprofits.db rank --campaign business_paid --date 2026-12-04
-# Rehearse schema 3, persistence and 30/100-candidate selections on verified isolated copies:
+# Rehearse M2 persistence and selections on verified isolated copies (current migrations include schema 4):
 uv run python scripts/validate_m2.py
 # Use the isolated.db path printed/reported by the rehearsal:
 uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db rank --campaign business_paid --date 2026-12-04 --persist --adopt-config
@@ -144,3 +144,25 @@ uv run python leads_web.py --db data/validation/REPLACE/isolated.db
 ```
 
 The viewer's **Research priorities** link opens a paginated read-only preview with campaign, original category, industry, priority, geography, eligibility and readiness filters. Detail pages show saved ranking snapshots and CSRF-protected manual campaign decisions/global suppression. CLI `qualify` supports the same decisions. Changed configuration must increment its version and be adopted explicitly with `rank --persist --adopt-config --config local.json`; it creates a new campaign profile version and preserves prior definitions/decisions. No automatic campaign enrollment is performed.
+
+
+## M2.1: Census ZIP/ZCTA context
+
+See [M2.1 sources, methodology, comparison results and deployment/rollback](docs/M2.1.md). Shared schema-4 references add ACS 2020–2024 residential context and 2023 ZIP Business Patterns commercial/selected-industry context. Downloading sends only fixed public dataset requests to Census; names, addresses, contacts and ZIP lists stay local. Economics and ZIP-derived ranking are opt-in. The unchanged bundled configuration reproduces original M2.
+
+```bash
+# Public files only; cached under ignored data/census/ (no API key).
+uv run nonprofit-leadgen census download --release acs-2024
+uv run nonprofit-leadgen census download --release zbp-2023
+uv run nonprofit-leadgen census download --release industry-2023
+# Verified backup, isolated restore, imports, comparisons and aggregate report:
+uv run python scripts/validate_m21.py
+# Substitute the rehearsal path printed by validation; never develop on the operational DB.
+uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db census import --release acs-2024 --directory data/census --dry-run
+uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db census status
+uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db rank --campaign business_paid --date 2026-12-04 --zip-geography
+uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research-queue --campaign business_paid --date 2026-12-04 --zip-geography --economic-mode residential --limit 100 --category 'dental office'
+uv run python leads_web.py --db data/validation/REPLACE/isolated.db
+```
+
+`--economic-mode disabled|residential|commercial|industry` and `--zip-geography` are read-only experiment switches. Persist through the existing versioned configuration/adoption flow; see the report's JSON example. Research viewer filters include derived market, area income range, regional income/establishment-count quartiles and economic mode, with explicit unknowns and income/establishment sorting. Details show units, MOE, raw distribution/suppression values, county approximation warnings and release provenance. ZIP/ZCTA context describes areas, never an organization's budget, staffing or purchasing intent. Category fit, manual decisions and safety gates remain authoritative. Source-use permission review remains unresolved.

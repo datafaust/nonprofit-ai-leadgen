@@ -159,7 +159,14 @@ def _qualification(db):
     db.execute("CREATE TABLE ranking_configurations (version INTEGER PRIMARY KEY, config_json TEXT NOT NULL)")
 
 
-MIGRATIONS = (_baseline, _foundation, _qualification)
+def _economics(db):
+    db.execute("CREATE TABLE geo_data_releases (release_id TEXT PRIMARY KEY, source_url TEXT NOT NULL, vintage TEXT NOT NULL, retrieved_at TEXT NOT NULL, checksum TEXT NOT NULL, parser_version INTEGER NOT NULL, provenance_json TEXT NOT NULL)")
+    db.execute("CREATE TABLE acs_zcta_economics (release_id TEXT NOT NULL REFERENCES geo_data_releases, zcta TEXT NOT NULL, income INTEGER, income_moe INTEGER, households INTEGER, per_capita INTEGER, values_json TEXT NOT NULL, PRIMARY KEY(release_id,zcta))")
+    db.execute("CREATE TABLE zbp_zip_economics (release_id TEXT NOT NULL REFERENCES geo_data_releases, zip TEXT NOT NULL, state TEXT NOT NULL, county TEXT NOT NULL, establishments INTEGER, employment INTEGER, payroll_thousands INTEGER, values_json TEXT NOT NULL, PRIMARY KEY(release_id,zip))")
+    db.execute("CREATE TABLE zbp_zip_industries (release_id TEXT NOT NULL REFERENCES geo_data_releases, zip TEXT NOT NULL, naics TEXT NOT NULL, establishments INTEGER, values_json TEXT NOT NULL, PRIMARY KEY(release_id,zip,naics))")
+
+
+MIGRATIONS = (_baseline, _foundation, _qualification, _economics)
 
 
 def migrate(db):
