@@ -4,12 +4,14 @@ import math
 import os
 import re
 import time
+from datetime import datetime, timezone
 from urllib.parse import quote
 
 import requests
 
 from .research_types import ResearchSettings, ResearchResult, ResearchError
-from .research_schema import DOSSIER_SCHEMA, PROMPT, safe_url
+from .research_schema import DOSSIER_SCHEMA, safe_url
+from .research_prompts import research_prompt
 
 API = 'https://openrouter.ai/api/v1'
 
@@ -244,9 +246,13 @@ class OpenRouterBackend:
         user = json.dumps({'quoted_organization_claims': organization}, ensure_ascii=True)
         if len(user.encode()) > settings.max_input_bytes:
             raise ResearchError('research_input_limit')
+        as_of = settings.research_as_of
+        if settings.prompt_version == 'organization-research-3' and as_of is None:
+            as_of = datetime.now(timezone.utc).date().isoformat()
+        prompt = research_prompt(settings.prompt_version, as_of)
         payload = dict(model=settings.model,
             provider=dict(only=[settings.provider], allow_fallbacks=False, require_parameters=True, data_collection='deny', zdr=True),
-            messages=[{'role':'system','content':PROMPT}, {'role':'user','content':user}],
+            messages=[{'role':'system','content':prompt}, {'role':'user','content':user}],
             tools=[{'type':'openrouter:web_search','parameters':dict(engine=settings.search_engine,
                        max_uses=settings.max_searches, max_results=settings.max_results,
                        max_total_results=settings.max_searches * settings.max_results, search_context_size='low')},

@@ -21,8 +21,13 @@ class ResearchSettings:
     retries: int = 0
     request_budget: float = 0.25
     batch_budget: float = 0.75
+    prompt_version: str = 'organization-research-2'
+    research_as_of: str | None = None
 
     def validate(self):
+        from .research_prompts import research_prompt
+        if self.prompt_version != 'organization-research-3' or self.research_as_of is not None:
+            research_prompt(self.prompt_version, self.research_as_of)
         if self.backend != 'openrouter':
             raise ValueError('unsupported research backend')
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*', self.model):

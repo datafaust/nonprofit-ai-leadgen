@@ -167,6 +167,18 @@ uv run python leads_web.py --db data/validation/REPLACE/isolated.db
 
 `--economic-mode disabled|residential|commercial|industry` and `--zip-geography` are read-only experiment switches. Persist through the existing versioned configuration/adoption flow; see the report's JSON example. Research viewer filters include derived market, area income range, regional income/establishment-count quartiles and economic mode, with explicit unknowns and income/establishment sorting. Details show units, MOE, raw distribution/suppression values, county approximation warnings and release provenance. ZIP/ZCTA context describes areas, never an organization's budget, staffing or purchasing intent. Category fit, manual decisions and safety gates remain authoritative. Source-use permission review remains unresolved.
 
+## M3.1b.2: explicit research prompts
+
+Research keeps `organization-research-2` as its default, byte-for-byte reproducible.
+Use `research --prompt-version organization-research-3` with the existing campaign,
+model, authorization and explicit budget options to select the operational research
+prompt. Version 3 prioritizes leadership, workflows, public systems, recent activity
+and page-specific evidence; it does not assess opportunities. The UTC execution date
+is added as trusted context and persisted in the existing run configuration. Python
+callers may supply a validated `research_as_of` ISO date for replay. No new environment
+variables, data destinations, schema fields or provider settings are introduced.
+See [the controlled comparison](docs/M3.1b.2.md). Research artifacts remain local.
+
 ## M3: controlled organization research
 
 [The M3 report](docs/M3.md) describes architecture, official OpenRouter references,

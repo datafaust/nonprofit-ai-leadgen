@@ -98,6 +98,7 @@ def main(argv=None):
     research.add_argument('--preview', '--dry-run', action='store_true')
     research.add_argument('--backend', default='openrouter')
     research.add_argument('--model')
+    research.add_argument('--prompt-version', choices=['organization-research-2','organization-research-3'], default='organization-research-2')
     research.add_argument('--provider')
     research.add_argument('--search-engine')
     research.add_argument('--fetch-engine')
@@ -134,7 +135,7 @@ def main(argv=None):
                 if args.command == 'research':
                     if not args.preview and (args.budget is None or args.request_budget is None):
                         raise ValueError('live research requires --budget and --request-budget in USD')
-                    values = {'model':args.model or os.environ.get('OPENROUTER_MODEL',''), 'backend':args.backend}
+                    values = {'model':args.model or os.environ.get('OPENROUTER_MODEL',''), 'backend':args.backend, 'prompt_version':args.prompt_version}
                     for field in ('provider','search_engine','fetch_engine'):
                         value = getattr(args,field) or os.environ.get('OPENROUTER_'+field.upper())
                         if value:

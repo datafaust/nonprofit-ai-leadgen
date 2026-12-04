@@ -3,14 +3,14 @@ import copy
 import hashlib
 import json
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone, date
 
 from .contacts import observe_contact
 from .qualification import load_config, rank_campaign, select_batch
 from .research_types import ResearchError, ResearchResult, ResearchSettings
 from .research_openrouter import backend_for
-from .research_schema import PROMPT_VERSION, SCHEMA_VERSION, validate_dossier, safe_url, identity_diagnostics
+from .research_schema import SCHEMA_VERSION, validate_dossier, safe_url, identity_diagnostics
 
 INPUT_FIELDS = ('name', 'website', 'category', 'city', 'state', 'zip_code', 'organization_type', 'description')
 
@@ -131,6 +131,8 @@ def recover(db, run_id):
 
 def execute(db, organization_id, campaign, settings, *, force=False, backend=None):
     settings.validate()
+    if settings.prompt_version == 'organization-research-3' and settings.research_as_of is None:
+        settings = replace(settings, research_as_of=datetime.now(timezone.utc).date().isoformat())
     if db.in_transaction:
         raise ValueError('commit local changes before research')
     gate = check_authorization(db,organization_id,campaign,settings)
@@ -152,7 +154,7 @@ def execute(db, organization_id, campaign, settings, *, force=False, backend=Non
             (organization_id,campaign_id,authorization_id,backend,model,prompt_version,schema_version,
              configuration_json,configuration_fingerprint,input_fingerprint,started_at,status,reserved_cost)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,'running',?)''',
-            (organization_id,campaign,gate['authorization_id'],settings.backend,settings.model,PROMPT_VERSION,SCHEMA_VERSION,
+            (organization_id,campaign,gate['authorization_id'],settings.backend,settings.model,settings.prompt_version,SCHEMA_VERSION,
              encoded(configuration),fingerprint(configuration),input_fingerprint(db,organization_id),now(),settings.request_budget))
         run_id = cursor.lastrowid
     metrics, dossier, evidence, citations, warnings, error = {}, None, [], [], [], None
