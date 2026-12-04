@@ -148,7 +148,18 @@ def _foundation(db):
         observe_contact(db,row['organization_id'],row['email'],None,None,row['source'],row['source_record_id'],row['source_url'],row['extracted_at'],'source_reported')
 
 
-MIGRATIONS = (_baseline, _foundation)
+def _qualification(db):
+    db.execute("ALTER TABLE organizations ADD COLUMN suppression_reason TEXT")
+    for definition in (
+        "manual_status TEXT", "manual_reason TEXT NOT NULL DEFAULT ''",
+        "manual_priority INTEGER NOT NULL DEFAULT 0 CHECK(manual_priority BETWEEN -100 AND 100)",
+        "relationship_context TEXT NOT NULL DEFAULT ''", "ranking_json TEXT",
+    ):
+        db.execute("ALTER TABLE campaign_memberships ADD COLUMN " + definition)
+    db.execute("CREATE TABLE ranking_configurations (version INTEGER PRIMARY KEY, config_json TEXT NOT NULL)")
+
+
+MIGRATIONS = (_baseline, _foundation, _qualification)
 
 
 def migrate(db):

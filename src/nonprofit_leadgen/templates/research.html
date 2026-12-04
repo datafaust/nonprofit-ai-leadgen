@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}Research priorities{% endblock %}
+{% block content %}
+<h1>Research priorities</h1>
+<p>Local preview · configuration {{ config_version }} · evaluation {{ evaluation }}. Rankings are commercial hypotheses, not conversion or budget predictions. This list does not authorize external research or outreach. Review source permissions separately.</p>
+<form method="get" class="panel">
+<label>Campaign<select name="campaign">{% for value in ('business_paid','nonprofit_paid','nonprofit_pro_bono','subcontracting','warm_referrals') %}<option{% if campaign==value %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
+<label>Evaluation date<input type="date" name="date" value="{{ evaluation }}" required></label>
+<label>Eligibility<select name="eligibility"><option value="">All</option>{% for value in outcomes %}<option{% if state.get('eligibility')==value %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
+<label>Category priority (minimum in batch mode)<select name="priority"><option value="">All</option>{% for value in priorities %}<option{% if state.get('priority')==value %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
+<label>Original category<select name="category"><option value="">All</option>{% for value in categories %}<option{% if state.get('category')==value %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
+<label>Industry<select name="industry"><option value="">All</option>{% for value in industries %}<option{% if state.get('industry')==value %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
+<label>Geography<select name="geography"><option value="">All</option>{% for value in markets %}<option{% if state.get('geography')==value %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
+<label>Minimum research readiness<input name="readiness" type="number" min="0" max="3" value="{{ state.get('readiness',0) }}"></label>
+<label>Sort<select name="sort">{% for value in ('rank','category','geography','readiness') %}<option{% if state.get('sort')==value %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
+<label><input type="checkbox" name="batch" value="yes"{% if state.get('batch')=='yes' %} checked{% endif %}>Bounded research batch (eligible only)</label>
+<label>Batch limit<input name="limit" type="number" min="1" max="1000" value="{{ state.get('limit',30) }}"></label>
+<label><input type="checkbox" name="diversify" value="yes"{% if state.get('diversify')=='yes' %} checked{% endif %}>Diversify industries</label><button>Preview</button>
+</form>
+<p>{{ total }} results · page {{ page }} / {{ pages }}</p>
+{% for row in rows %}<section class="panel"><h2><a href="{{ url_for('detail',lead_id=row.organization_id) }}">{{ row.name }}</a></h2><p>#{{ row.rank }} · {{ row.eligibility }} · {{ row.priority }} · {{ row.selected_category }} · {{ row.industry }} · {{ row.geography }}</p><p>Research readiness {{ row.research_readiness }}/3 · Contact readiness {{ row.contact_readiness }}/2 · Evidence {{ row.freshness }} · Source permission {{ row.source_permission }}</p><p>{{ row.category_rationale }}</p><p>{{ row.reasons|join('; ') }}</p><p>Warnings: {{ row.warnings|join('; ') }}</p></section>{% else %}<p>No matching memberships. Enrollment remains explicit.</p>{% endfor %}
+<nav>{% if page>1 %}<a href="{{ url_for('research',page=page-1,**state) }}">Previous</a>{% endif %} {% if page<pages %}<a href="{{ url_for('research',page=page+1,**state) }}">Next</a>{% endif %}</nav>
+{% endblock %}
