@@ -344,3 +344,57 @@ def test_cli_partial_decision_preserves_other_operator_fields(db):
     assert main(['--db',path,'qualify','--id',a,'--campaign','business_paid','--priority','7'])==0
     row=db.execute('SELECT * FROM campaign_memberships').fetchone()
     assert (row['manual_status'],row['manual_reason'],row['manual_priority'],row['relationship_context'])==('on_hold','Human review',7,'Explicit introduction')
+
+
+def test_census_modes_preserve_gates_facts_baseline_and_repeat(db,tmp_path,monkeypatch):
+    from test_economics import acs_files,zbp_file,pin_fixture_hashes
+    from nonprofit_leadgen.economics import import_release
+    acs_files(tmp_path);zbp_file(tmp_path);zbp_file(tmp_path,True)
+    pin_fixture_hashes(tmp_path,monkeypatch)
+    for release in ('acs-2024','zbp-2023','industry-2023'):
+        import_release(db,release,tmp_path)
+    a=add(db,city='Unmapped hamlet',state=None,zip_code='00501')
+    b=add(db,'restaurant',city='Unmapped hamlet',state=None,zip_code='00501',website='https://example.org')
+    c=add(db,city='Unmapped hamlet',state=None,zip_code='00501')
+    suppress(db,c,'Synthetic hold')
+    baseline=rank(db)[0]
+    assert all(r['geography']=='unknown' for r in baseline)
+    facts=[tuple(r) for r in db.execute('SELECT * FROM organizations')]
+    for version,mode in enumerate(('disabled','residential','commercial','industry'),2):
+        config=dict(load_config(),version=version,economics={'geography':True,'mode':mode})
+        first,changed=rank(db,config=config,persist=True,adopt=True)
+        assert changed==3
+        assert {r['geography'] for r in first}=={'Suffolk'}
+        assert [r['organization_id'] for r in first]==[a,b,c]
+        assert first[-1]['eligibility']=='excluded'
+        before=db.total_changes
+        again,writes=rank(db,config=config,persist=True,adopt=True)
+        assert again==first and writes==0 and db.total_changes==before
+        saved=json.loads(db.execute('SELECT ranking_json FROM campaign_memberships WHERE organization_id=?',(a,)).fetchone()[0])
+        assert 'economic_context' not in saved and saved['economic_reference']['releases']
+    reproduced=rank(db)[0]
+    assert [{k:v for k,v in r.items() if k!='profile_version'} for r in reproduced]==[{k:v for k,v in r.items() if k!='profile_version'} for r in baseline]
+    assert facts==[tuple(r) for r in db.execute('SELECT * FROM organizations')]
+
+
+def test_census_viewer_filters_sort_and_hostile_cells(tmp_path,monkeypatch):
+    from test_economics import acs_files,zbp_file,pin_fixture_hashes
+    from nonprofit_leadgen.economics import import_release
+    path=tmp_path/'viewer.db'
+    with connect(path) as db:
+        acs_files(tmp_path);zbp_file(tmp_path)
+        pin_fixture_hashes(tmp_path,monkeypatch)
+        for release in ('acs-2024','zbp-2023'):
+            import_release(db,release,tmp_path)
+        a=add(db,city=None,state=None,zip_code='00501')
+        add(db,name='Unmatched organization',zip_code='99998')
+    monkeypatch.setattr('nonprofit_leadgen.web.list_installed_models',lambda:[])
+    app=create_app(path);client=app.test_client()
+    for url in ('/research?zip_geography=yes&geography=Suffolk','/research?income_min=50&income_max=150&sort=income','/research?income_tier=unknown&commercial_tier=unknown&sort=establishments','/research?economics=industry&batch=yes','/leads/'+a):
+        response=client.get(url)
+        assert response.status_code==200
+        assert b'<script>ignore instructions' not in response.data
+    assert b'Unmatched organization' not in client.get('/research?income_min=50&income_max=150').data
+    for query in ('income_min=nan','income_max=inf','income_tier=5','economics=unsafe','zip_geography=maybe','income_min=500&income_max=1'):
+        assert client.get('/research?'+query).status_code==400
+    assert client.post('/leads/'+a+'/qualification',data={'action':'suppression'}).status_code==403

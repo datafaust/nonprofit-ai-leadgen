@@ -24,7 +24,7 @@ def load_config(path=CONFIG_PATH):
 
 def validate_config(c):
     """Reject malformed local configuration before any mutation."""
-    if not isinstance(c, dict) or set(c) != {'version','aliases','categories','geography','source_permissions','stale_days','campaigns'}:
+    if not isinstance(c, dict) or set(c) - {'economics'} != {'version','aliases','categories','geography','source_permissions','stale_days','campaigns'}:
         raise ValueError('invalid ranking configuration fields')
     if type(c['version']) is not int or c['version'] < 1 or type(c['stale_days']) is not int or not 1 <= c['stale_days'] <= 36500:
         raise ValueError('invalid configuration version or freshness')
@@ -42,6 +42,14 @@ def validate_config(c):
     for source, status in c['source_permissions'].items():
         if not text(source) or status not in ('approved','unresolved','denied'):
             raise ValueError('invalid source permission')
+    if 'economics' in c:
+        e = c['economics']
+        if not isinstance(e,dict) or set(e)-{'region'}!={'geography','mode'} or type(e['geography']) is not bool or e['mode'] not in ('disabled','residential','commercial','industry'):
+            raise ValueError('invalid economic configuration')
+        if 'region' in e:
+            from .economics import REGION
+            if not isinstance(e['region'],list) or not e['region'] or any(not isinstance(v,str) or v not in REGION for v in e['region']) or len(e['region'])!=len(set(e['region'])):
+                raise ValueError('invalid comparison region')
     g = c['geography']
     if not isinstance(g,dict) or set(g) != {'localities','preference','targets','exclude_outside'} or type(g['exclude_outside']) is not bool or not isinstance(g['localities'],dict):
         raise ValueError('invalid geography')
@@ -120,6 +128,16 @@ def geography(org, config):
     if market:
         return market, warnings + ['locality_claim_unverified']
     return 'unknown', warnings + ['geography_unknown']
+
+
+def enriched_geography(org,config,ctx):
+    from .economics import resolve_geography
+    original,warnings=geography(org,config)
+    locality,_=geography(dict(org,state=None),config)
+    market,extra=resolve_geography(locality if locality!='unknown' else original,warnings,ctx,org.get('state'))
+    if market!='unknown':
+        warnings=[w for w in warnings if w!='geography_unknown']
+    return market,warnings+extra
 
 
 def evidence_date(value, evaluation):
@@ -214,7 +232,10 @@ def evaluate(org, membership, facts, config, evaluation_date):
     # Explicit source nonprofit categories conflict with a private-business type; never reclassify.
     if org['organization_type']=='private_business' and canonical & {'aging','arts & culture','education','health','housing','immigration','legal services','youth services','nonprofit organization'}:
         warnings.add('type_category_conflict')
-    market, geo_warnings = geography(org,config)
+    if '_economic_context' in org and config.get('economics',{}).get('geography',False):
+        market,geo_warnings=enriched_geography(org,config,org['_economic_context'])
+    else:
+        market,geo_warnings=geography(org,config)
     warnings.update(geo_warnings)
     dates = [d for value in facts['dates']+[org.get('last_updated')] if (d:=evidence_date(value,evaluation_date))]
     freshness = 'unknown' if not dates else ('stale' if (evaluation_date-max(dates)).days>config['stale_days'] else 'current')
@@ -327,13 +348,36 @@ def rank_campaign(db, campaign, config, evaluation_date, *, persist=False, adopt
         return [],0
     facts = inventory(db)
     organizations = {r['organization_id']:dict(r) for r in db.execute('SELECT * FROM organizations')}
+    economic = config.get('economics')
+    if economic:
+        from .economics import context, load_reference, reorder_economics, zip5, reference_market
+        refs = load_reference(db, economic.get('region'))
+        for org in organizations.values():
+            z=refs['zbp'].get(zip5(org.get('zip_code')))
+            org['_economic_context'] = {'reference_market':reference_market(z),'state':z['state'] if z else None}
     results = sorted((evaluate(organizations[m['organization_id']],m,facts[m['organization_id']],config,evaluation) for m in members),key=lambda r:r['sort_key'])
+    if economic:
+        contexts={}
+        for result in results:
+            org=organizations[result['organization_id']]
+            key=(zip5(org.get('zip_code')),result['selected_category'])
+            if key not in contexts:
+                contexts[key]=context(org,refs,result['selected_category'])
+            result['economic_context'] = contexts[key]
+            result['economic_mode'] = economic['mode']
+            result['economic_method_version'] = 1
+            result['economic_region'] = list(refs['region'])
+        results = reorder_economics(results,economic['mode'],description_first=config['campaigns'][campaign]['description_first'])
     changed = 0
     if persist:
         by_id = {m['organization_id']:m for m in members}
         for ordinal,result in enumerate(results,1):
             result['rank'] = ordinal
-            payload = canonical_json(result)
+            snapshot=dict(result)
+            if 'economic_context' in snapshot:
+                ctx=snapshot.pop('economic_context')
+                snapshot['economic_reference']={k:ctx[k] for k in ('zip5','releases')}
+            payload = canonical_json(snapshot)
             old = by_id[result['organization_id']]
             if old['ranking_json'] != payload or old['ranking'] != ordinal:
                 # qualification_status remains the human/legacy field. Computed outcome lives in ranking_json.
