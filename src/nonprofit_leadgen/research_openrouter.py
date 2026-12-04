@@ -28,11 +28,15 @@ def normalize_usage(data):
     if not isinstance(tools, dict):
         tools = {}
     cost = _number(usage.get('cost'))
+    completion_details = usage.get('output_tokens_details', usage.get('completion_tokens_details'))
+    input_details = usage.get('input_tokens_details', usage.get('prompt_tokens_details'))
     return dict(provider=data.get('provider')[:300] if isinstance(data.get('provider'),str) else None,
         actual_model=data.get('model')[:300] if isinstance(data.get('model'),str) else None,
         request_id=data.get('id')[:300] if isinstance(data.get('id'),str) else None,
         input_tokens=_number(usage.get('input_tokens', usage.get('prompt_tokens'))),
         output_tokens=_number(usage.get('output_tokens', usage.get('completion_tokens'))),
+        reasoning_tokens=_number(completion_details.get('reasoning_tokens')) if isinstance(completion_details, dict) else None,
+        cached_input_tokens=_number(input_details.get('cached_tokens')) if isinstance(input_details, dict) else None,
         search_calls=_number(tools.get('web_search_requests')),
         tool_calls=_number(tools.get('tool_calls_executed')),
         # OpenRouter currently reports no independent fetch counter. Aggregate
@@ -237,8 +241,11 @@ class OpenRouterBackend:
             endpoints = catalog['data']['endpoints']
             if not isinstance(endpoints,list):
                 raise TypeError()
+            required = {'tools', 'structured_outputs'}
+            if settings.reasoning_effort is not None:
+                required.add('reasoning')
             supported = [e for e in endpoints if e.get('provider_name','').casefold() == settings.provider.casefold()
-                         and {'tools','structured_outputs'} <= set(e.get('supported_parameters', []))]
+                         and required <= set(e.get('supported_parameters', []))]
         except (KeyError, TypeError, AttributeError):
             raise ResearchError('invalid_capability_response') from None
         if not supported:
@@ -260,6 +267,9 @@ class OpenRouterBackend:
                        max_uses=settings.max_fetches, max_content_tokens=4000)}],
             max_tool_calls=settings.max_tool_calls, max_tokens=settings.max_output_tokens,
             response_format=dict(type='json_schema', json_schema=dict(name='organization_dossier_v1', strict=True, schema=DOSSIER_SCHEMA)))
+        if settings.reasoning_effort is not None:
+            # Exclude private reasoning text without disabling internal reasoning.
+            payload['reasoning'] = dict(effort=settings.reasoning_effort, exclude=True)
         data, retries = self._request('POST', '/chat/completions', key, settings, payload)
         try:
             result = parse_chat_response(data)

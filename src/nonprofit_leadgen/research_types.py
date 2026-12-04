@@ -1,7 +1,7 @@
 """Shared research backend contract and bounded execution settings."""
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 @dataclass(frozen=True)
 class ResearchSettings:
@@ -23,9 +23,19 @@ class ResearchSettings:
     batch_budget: float = 0.75
     prompt_version: str = 'organization-research-2'
     research_as_of: str | None = None
+    reasoning_effort: str | None = None
+
+    def configuration(self):
+        """Keep omitted reasoning byte-compatible with historical configurations."""
+        values = asdict(self)
+        if self.reasoning_effort is None:
+            values.pop('reasoning_effort')
+        return values
 
     def validate(self):
         from .research_prompts import research_prompt
+        if self.reasoning_effort is not None and self.reasoning_effort not in ('none', 'low', 'medium', 'high', 'xhigh'):
+            raise ValueError('unsupported reasoning effort')
         if self.prompt_version != 'organization-research-3' or self.research_as_of is not None:
             research_prompt(self.prompt_version, self.research_as_of)
         if self.backend != 'openrouter':

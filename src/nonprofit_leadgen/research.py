@@ -3,7 +3,7 @@ import copy
 import hashlib
 import json
 import time
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import datetime, timezone, date
 
 from .contacts import observe_contact
@@ -146,7 +146,7 @@ def execute(db, organization_id, campaign, settings, *, force=False, backend=Non
     prepared = prepare_input(db,organization_id)
     if len(encoded(prepared).encode()) > settings.max_input_bytes:
         raise ValueError('research input too large')
-    configuration = asdict(settings)
+    configuration = settings.configuration()
     start = time.monotonic()
     # Commit request intent before network; no SQLite write lock spans an API call.
     with db:
@@ -232,7 +232,7 @@ def run_batch(db, campaign, settings, *, organization_id=None, limit=1, force=Fa
     reports, charged = [], 0.0
     for oid in ids:
         if preview:
-            reports.append(dict(organization_id=oid,input=prepare_input(db,oid),authorization=check_authorization(db,oid,campaign,settings),settings=asdict(settings),
+            reports.append(dict(organization_id=oid,input=prepare_input(db,oid),authorization=check_authorization(db,oid,campaign,settings),settings=settings.configuration(),
                 destinations=['OpenRouter',settings.provider,settings.search_engine,settings.fetch_engine],
                 cost_limit_warning='Local reservations cannot cap an in-flight provider charge'))
             continue

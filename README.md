@@ -179,6 +179,16 @@ callers may supply a validated `research_as_of` ISO date for replay. No new envi
 variables, data destinations, schema fields or provider settings are introduced.
 See [the controlled comparison](docs/M3.1b.2.md). Research artifacts remain local.
 
+Reasoning is an explicit CLI option: `research --reasoning-effort medium` (also
+`none`, `low`, `high`, `xhigh`, subject to the selected endpoint). Omit it to keep
+the exact existing provider request and configuration fingerprint. Explicit choices
+are saved in the existing run configuration; endpoints must advertise reasoning,
+tools and structured outputs. Private reasoning text is excluded and discarded;
+only numeric reasoning/cache usage is retained, with missing usage left unknown.
+Reasoning shares the completion allowance and output-token price, so it can leave
+less space for the dossier. Incomplete output remains quarantined without repair
+or automatic escalation. See [the reasoning evaluation](docs/M3.1b.4.md).
+
 ## M3: controlled organization research
 
 [The M3 report](docs/M3.md) describes architecture, official OpenRouter references,
