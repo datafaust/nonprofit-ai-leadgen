@@ -135,7 +135,7 @@ See [the M2 implementation report](docs/M2.md) for configuration, methodology, i
 ```bash
 # Preview only; reads the operational database without migrating or writing it:
 uv run nonprofit-leadgen --db data/nonprofits.db rank --campaign business_paid --date 2026-12-04
-# Rehearse schema 3, persistence and 30/100-candidate selections on verified isolated copies:
+# Rehearse M2 persistence and selections on verified isolated copies (current migrations include schema 4):
 uv run python scripts/validate_m2.py
 # Use the isolated.db path printed/reported by the rehearsal:
 uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db rank --campaign business_paid --date 2026-12-04 --persist --adopt-config
