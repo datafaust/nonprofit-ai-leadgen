@@ -1,3 +1,34 @@
+## M3.1b.3 — research depth evaluation (complete)
+
+One controlled Run 6 completed using identical GPT-5.4 Mini/prompt v3/schema 1,
+reasoning default disabled (0 tokens), approved Run 5 input and UTC 2026-12-04.
+Search/fetch/tool-step allowances increased 3/6/9→10/15/25; derived total results
+12→40, timeout 180→300. All other request bytes/settings equal. Existing bounds
+suffice; no production change, dependency, schema migration or deployment.
+
+Reported searches 4, aggregate requested/executed tools 8/8; independent fetches
+unknown. Larger allowance partly used, but stops far below caps with unresolved
+external/technology/freshness goals. 13 first-party citation URLs, 8 evidence records,
+8 reported pages; no independent external source. Priority leaders retained, 3 more
+leadership roles, 3 new intake/boundary facts and restored office integration. One
+prior email and newer activity findings lost. Full contact associations remain 2;
+no operational/executive email, new supported email or additional technology finding.
+Provisional rubric 66/100 versus 64; seven material concern groups. Selected claim
+associations 14/31 adequate versus 13/25 baseline; omissions grow, not an error rate.
+Not outreach-ready; no opportunity assessment. Recommend medium reasoning at the
+same deep settings as a separate next experiment; none executed automatically.
+
+Actual cost $0.05388065 (+$0.01592690 / 41.96%); runtime 18.081 s (+18.22%).
+Remaining authorization $1.77200875; exactly one request, zero retries. Verified
+mode-0600 schema-6 backup before writes; all Runs 1–5/all 20 other tables unchanged.
+No contact acceptance/preference; operational DB, both imports and user .gitignore
+hashes unchanged. Integrity/FK, offline replay Runs 3–6 and viewer 200/no write passed.
+Focused existing research suites 157 passed (6.19 s); compatibility/lock/whitespace
+passed; no full rerun or advisory scan. Original dossier/citations/reviewer ledger
+stay local under `data/validation/m315/`; see [full evaluation](docs/M3.1b.3.md).
+Documentation committed/pushed on existing feature/m3-organization-research; PR #7
+remains open/unmerged. Pre-existing PLAN/report/.gitignore user changes preserved.
+
 ## M3.1b.2 — targeted research prompt optimization (complete)
 
 Added explicit organization-research-3 selection; exact version 2 remains the default.
