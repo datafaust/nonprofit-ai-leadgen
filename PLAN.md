@@ -1,3 +1,36 @@
+## M3.1d.2a — Verification acquisition at 2 MiB (complete)
+
+Verification now passes a fixed 2 MiB cap through the existing shared HTTP transport;
+email extraction/other consumers retain 256 KiB. Bounded streaming stops at cap+1;
+overflow never reaches parsing. All existing SSRF/DNS/public-IP, pinned TLS, robots,
+redirect, rate, MIME/encoding and timeout controls remain. Receipts add requested/final
+URL, HTTP status/type, declared length, observed bytes, cap, failure reason and duration.
+No dependency, framework, migration, deployment, paid research or automatic acceptance.
+
+One read-only replay of completed held-out Runs 10/11 acquires all seven HTML pages:
+332,901–922,337 bytes, zero oversize failures; LinkedIn remains robots-blocked.
+Seven nonempty source documents, all flagged for existing excerpt truncation;
+source-unavailable claims 88→0. Unchanged verifier yields 1 supported identity,
+12 partial, 73 insufficient and 2 invalid outputs. Each local failure stops later
+inference without retry: 25 local attempts; 63 targets never semantically assessed.
+181.772 s total, including 18.923 s acquisition and 162.782 s local verification.
+
+Source-scope audit checks the sole accepted identity against retained title/footer
+blocks: observed support precision 1/1, too small for a reliability conclusion.
+Ten partial leadership labels cite generic team headings without names and add no
+usable person facts. Useful public service/portal text is present, but neither
+organization is outreach-ready. Keep 2 MiB; no rendering or further cap escalation
+justified. Remaining problems are evidence mapping/text selection and local semantic
+failures, not acquisition. No further paid/diverse-cohort execution in this task;
+existing stops and $1.34163445 remaining allowance preserved.
+
+All 704 prior data-file hashes unchanged; original dossiers/receipts and databases
+preserved. Nine new synthetic regressions; relevant 132/full 533 tests pass;
+compatibility, lock and whitespace checks pass. Local receipts/source review remain
+ignored under data/validation/m322a/. Scoped commit/push on the existing feature
+branch; PR #7 stays open/unmerged. User changes remain outside the commit. See
+[measurements, comparison, source audit and security review](docs/M3.1d.2a.md).
+
 ## M3.1d.2 — Source acquisition root cause (investigation complete)
 
 Existing Runs 10/11 and original receipts were traced without new paid research.

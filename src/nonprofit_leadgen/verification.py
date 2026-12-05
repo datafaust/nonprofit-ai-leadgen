@@ -21,6 +21,7 @@ from .email_grabber import PageParser, TEXT_BREAK_TAGS, GENERAL_LOCAL_PARTS, EMA
 from . import website_check as net
 from .research_schema import validate_dossier, _shape, obj, array, string
 
+MAX_HTML_BYTES = 2 * 1024 * 1024
 VERSION = 'verification-1'
 IMPLEMENTATION = {p.name:checks.fingerprint(p.read_text()) for p in (Path(__file__),Path(checks.__file__))}
 MODEL = 'qwen3.8-27b-16k:latest'
@@ -119,31 +120,44 @@ def acquire(urls, approved_urls, documents, restricted_urls=()):
     receipts, cache, ready = [], {}, {}
     reused = 0
     for index, url in enumerate(sorted(set(urls))):
+        row = dict(url=url, requested_url=url, final_url=None, http_status=None, content_type=None,
+                   declared_content_length=None, bytes_received=0, response_size_limit=MAX_HTML_BYTES,
+                   failure_reason=None, acquisition_seconds=0, status='disallowed')
+        receipts.append(row)
         # Restrictions apply even to cached material; approval cannot override them.
         if net.research_source_restricted(url, restricted_urls):
-            receipts.append(dict(url=url, status='disallowed', limitation='Explicit source-use restriction.'))
+            row.update(failure_reason='source_use_restriction', limitation='Explicit source-use restriction.')
             docs = [d for d in docs if d['url'] != url and d.get('requested_url') != url]
             continue
         existing = [d for d in docs if d['url'] == url or d.get('requested_url') == url]
         if existing:
             reused += 1
-            receipts.append(dict(url=url, status='reused', document_ids=[d['document_id'] for d in existing]))
+            row.update(status='reused', document_ids=[d['document_id'] for d in existing])
             continue
-        row = dict(url=url, status='disallowed')
-        receipts.append(row)
         if approved_urls is not None and url not in approved_urls:
+            row['failure_reason'] = 'url_not_authorized'
             row['limitation'] = 'Exact URL not authorized for this execution.'
             continue
         if index >= 25:
+            row['failure_reason'] = 'acquisition_count_limit'
             row['limitation'] = 'Per-execution acquisition limit reached.'
             continue
+        started = time.monotonic()
+        stage = 'acquisition'
         try:
             _, host = net.validate_url(url)
-            html, final = _fetch_html(url, host, cache, ready, time.sleep, restricted_urls=restricted_urls)
+            html, final = _fetch_html(url, host, cache, ready, time.sleep, restricted_urls=restricted_urls,
+                                      max_bytes=MAX_HTML_BYTES, diagnostics=row)
+            row['acquisition_seconds'] = time.monotonic() - started
+            stage = 'parsing'
             parser = BlockParser()
             parser.feed(html.decode('utf8', errors='replace'))
             blocks = [re.sub(r'\s+', ' ', x).strip() for x in ''.join(parser.text).split('\n')]
             blocks = list(dict.fromkeys(x for x in blocks if x))
+            if not blocks:
+                row.update(status='unavailable', failure_reason='insufficient_usable_content',
+                           manual_review_required=True, limitation='No visible source text.')
+                continue
             incomplete = len(blocks) > 60 or any(len(x) > 2000 for x in blocks)
             blocks = [x[:2000] for x in blocks[:60]]
             stamp = now()
@@ -157,13 +171,25 @@ def acquire(urls, approved_urls, documents, restricted_urls=()):
             row.update(status='incomplete' if incomplete else 'retrieved', document_id=doc['document_id'],
                        manual_review_required=incomplete)
         except (net.UnsafeURL, net.DNSRejected):
-            row.update(status='disallowed', limitation='URL, destination or redirect rejected.')
+            row.update(status='disallowed', failure_reason='destination_policy_restriction',
+                       limitation='URL, destination or redirect rejected.')
         except net.FetchError as exc:
             restricted = str(exc) in ('robots blocked','robots delay exceeds 10 seconds')
-            row.update(status='disallowed' if restricted else 'unavailable', manual_review_required=True,
+            reasons = {'response size limit exceeded':'response_too_large',
+                       'unsupported content type':'unsupported_content_type',
+                       'unsupported content encoding':'unsupported_content_encoding',
+                       'HTTP error':'http_error', 'robots unavailable':'robots_unavailable',
+                       'redirect without location':'invalid_redirect',
+                       'invalid redirect':'invalid_redirect', 'too many redirects':'redirect_limit'}
+            row.update(failure_reason='robots_restriction' if restricted else reasons.get(str(exc), 'network_failure'),
+                       status='disallowed' if restricted else 'unavailable', manual_review_required=True,
                        limitation='Robots policy restriction.' if restricted else 'Acquisition failed; manual source review required.')
         except ValueError:
-            row.update(status='unavailable',manual_review_required=True,limitation='Source parsing requires manual review.')
+            row.update(status='unavailable', failure_reason='parsing_failure' if stage == 'parsing' else 'invalid_url',
+                       manual_review_required=True, limitation='Source parsing requires manual review.')
+        finally:
+            if stage == 'acquisition':
+                row['acquisition_seconds'] = time.monotonic() - started
     return docs, receipts, reused
 
 
@@ -383,7 +409,7 @@ def verify_research_run(db, run_id, *, directory='data/verification', documents=
     db_path = str(Path(databases[0][2]).resolve()) if databases[0][2] else ':memory:'
     config = dict(version=VERSION, implementation=IMPLEMENTATION, as_of=as_of, recent_days=365, semantic=semantic,
         model=MODEL, options=OPTIONS, think=False, prompt_sha256=checks.fingerprint(PROMPT),
-        semantic_schema=SEMANTIC_SCHEMA, acquisition_policy='public-organizational-sources-1',
+        semantic_schema=SEMANTIC_SCHEMA, html_response_size_limit=MAX_HTML_BYTES, acquisition_policy='public-organizational-sources-1',
         approved_urls=sorted(set(approved_urls)) if approved_urls is not None else None, restricted_urls=sorted(set(restricted_urls)))
     report = dict(verification_id=attempt, research_run_id=run_id, database=db_path,
         verified_at=stamp, status='running', configuration=config,

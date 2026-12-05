@@ -346,9 +346,17 @@ Candidate model URLs must pass the existing bounded robots-aware transport and
 source/identity checks. No hosted verification, automatic research hook or scheduler is
 included. No new environment variable is required.
 
-Verification currently shares the contact extractor's 256 KiB HTML cap; larger HTTP
-200 responses are rejected before parsing. See [the acquisition investigation](docs/M3.1d.2.md)
-for the held-out failures and proposed bounded adjustment; no limit has been changed.
+Verification uses a **2 MiB** HTML response cap through the shared transport;
+email extraction and other consumers retain their **256 KiB** default. Streaming
+reads stop at the cap plus one overflow byte; oversized bodies never reach parsing.
+Receipts record requested/final URLs, HTTP status/type, declared content length,
+observed body bytes, applicable cap, failure reason and acquisition time. Byte counts
+exclude headers and robots requests and describe the last attempted page response;
+unknown page metadata is null when policy prevents retrieval. On overflow the byte
+count is a lower bound on the full body. Retained evidence remains limited to 60
+blocks of 2,000 characters per document, with truncation flagged for human review;
+raw HTML is discarded. Acquisition success does not establish factual support.
+See [the 2 MiB evaluation](docs/M3.1d.2a.md) for outcomes and remaining limits.
 
 Independent public inputs are a small local JSON document, supplied with `research
 --id ORGANIZATION_ID --public-input PATH`. Only `fields` go to the provider; provenance
