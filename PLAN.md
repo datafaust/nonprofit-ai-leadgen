@@ -1,3 +1,32 @@
+## M3.1d.4 follow-up — offline completion diagnostic (complete; proposals only)
+
+Read-only original-output replay reproduces Runs 9/12/13 failures. Naz and Xuejie
+Wong fail only literal name comparison after casefold/outer-whitespace trimming:
+`, Inc.` and ` PLLC` remain; capitalization and domain changes do not cause rejection.
+Naz's previously acquired homepage supports proposing its short/suffixed name alias
+for human approval with matching locality/sector. Xuejie Wong has only model-reported
+first-party observations and a separate Exa directory annotation naming PLLC; acquired
+corroboration of that legal form is absent. No identity decision or override was made.
+Run 9 has exactly one dangling `e3`, in summary; current offline replay cannot recover
+it or infer its missing body from annotations. Full dossier remains invalid.
+
+Propose a small deterministic equality/suffix/conflict/insufficient-evidence classifier,
+separating name relationship from acquired corroboration and human acceptance. Propose
+hash-bound separate human adjudication/replay artifacts and bounded record quarantine
+only after settled known costs; systemic/security/incomplete/billing/reservation stops
+remain global. These require separately scoped implementation and synthetic regressions.
+Existing replay never promotes failed history; current verification requires completed
+runs. Future approved derived review can reuse original outputs without hosted research,
+but cannot invent missing sources or references. No such path was implemented or run.
+
+121 existing research/diagnostic tests pass (6.88 s), socket connections blocked;
+three retained failures reproduced; Runs 12/13 schema/references and four retained
+preflight document integrity checks pass. Documentation only; original artifacts,
+frozen cohort, failed runs, costs/balance and two unattempted records unchanged.
+No inference/acquisition, migration, production change, contact acceptance or deployment.
+PR #7 remains unmerged; preserve existing user changes and commit/push only this PLAN
+addition and the [evaluation diagnostic](docs/M3.1d.4.md#offline-completion-bottleneck-diagnostic--2026-12-05).
+
 ## M3.1d.4 — Frozen diverse-cohort continuation (evaluated; stopped safely)
 
 Reconciled all ten frozen UUIDs/order/selection hashes, prior attempts, original
