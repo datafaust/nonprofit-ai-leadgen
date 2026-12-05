@@ -1,3 +1,29 @@
+## M3.1d.5 — Minimal research completion improvements (implemented offline)
+
+Implements the diagnostic at `cabb3fc` in docs/M3.1d.4.md. Pure versioned name
+classification preserves original names/differing tokens and distinguishes equality,
+allowlisted terminal suffix variants, material differences and unclassifiable inputs.
+Classification never accepts an identity. Explicit version-1 local human adjudication
+binds organization/run, original input/output/diagnostic hashes and acquired source
+blocks. Read-only replay can resolve only a corroborated name difference; structural,
+domain/conflict and source restrictions remain vetoes. No history promotion or writes.
+
+Opt-in serial continuation isolates only allowlisted organization failures with full
+retention and settled known costs. Defaults remain stop-on-noncompletion; quarantine
+limits are two consecutive/three total. Recheck eligibility/history, cumulative database
+research cost and supplied shared semantic journal before every dispatch. Unknown,
+incomplete, systemic/security, billing and inconsistent-journal states stop; no force,
+retries, fallback, replacement, auto-acceptance or evaluated-cohort continuation.
+
+104 new regressions; 244 focused / 683 full tests pass with socket connections blocked.
+Retained Runs 12/13 are suffix variants without acceptance; Run 9 remains structurally
+invalid. Synthetic approved decisions apply only with correct bindings/corroboration.
+Compatibility, offline lock and whitespace checks pass; dependencies unchanged.
+All 937 preservation hashes unchanged, no new data files. No paid inference, acquisition,
+actual adjudication, operational writes, migration or deployment. Scoped commit/push on
+PR #7 branch; leave open/unmerged and preserve unrelated user edits. See the
+[artifact contract, evaluation and security review](docs/M3.1d.5.md).
+
 ## M3.1d.4 follow-up — offline completion diagnostic (complete; proposals only)
 
 Read-only original-output replay reproduces Runs 9/12/13 failures. Naz and Xuejie

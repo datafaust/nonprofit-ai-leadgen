@@ -240,10 +240,18 @@ def execute(db, organization_id, campaign, settings, *, force=False, backend=Non
     return dict(status=status,run_id=run_id,metrics=metrics,warnings=warnings)
 
 
-def run_batch(db, campaign, settings, *, organization_id=None, limit=1, force=False, preview=False, backend=None, public_input=None):
+def run_batch(db, campaign, settings, *, organization_id=None, limit=1, force=False, preview=False, backend=None, public_input=None,
+              continue_record_failures=False, max_consecutive_failures=2, max_total_failures=3, billing_directory=None):
     settings.validate()
     if type(limit) is not int or not 1 <= limit <= 10:
         raise ValueError('research batch limit must be 1–10')
+    if type(continue_record_failures) is not bool or any(type(n) is not int or not 1 <= n <= 10
+            for n in (max_consecutive_failures, max_total_failures)):
+        raise ValueError('invalid continuation limits')
+    if continue_record_failures and (force or settings.retries):
+        raise ValueError('continuation forbids retries and forced history replacement')
+    if billing_directory is not None and not continue_record_failures:
+        raise ValueError('billing journal requires explicit continuation mode')
     if public_input is not None and not organization_id:
         raise ValueError('independent public input requires one organization ID')
     if organization_id:
@@ -254,21 +262,53 @@ def run_batch(db, campaign, settings, *, organization_id=None, limit=1, force=Fa
             and (force or not history(db,item['organization_id']))]
         ids = [item['organization_id'] for item in select_batch(results if preview else candidates,limit=limit)]
     reports, charged = [], 0.0
+    consecutive = total_failures = 0
     for oid in ids:
         if preview:
             reports.append(dict(organization_id=oid,input=prepare_input(db,oid,public_input),authorization=check_authorization(db,oid,campaign,settings,public_input),settings=settings.configuration(),
                 destinations=['OpenRouter',settings.provider,settings.search_engine,settings.fetch_engine],
                 cost_limit_warning='Local reservations cannot cap an in-flight provider charge'))
             continue
+        if continue_record_failures:
+            from .research_continuation import cumulative_spend, quarantinable
+            try:
+                charged = cumulative_spend(db, billing_directory)
+            except (ValueError, TypeError, KeyError, OSError, RecursionError):
+                reports.append(dict(status='safety_stopped', reason='unsettled_or_inconsistent_history_or_journal'))
+                break
         if charged + settings.request_budget > settings.batch_budget + 1e-9:
             reports.append(dict(status='budget_stopped',reserved_spend=charged)); break
         report = execute(db,oid,campaign,settings,force=force,backend=backend,public_input=public_input)
         reports.append(dict(organization_id=oid,**report))
-        if 'metrics' in report:
+        if continue_record_failures:
+            if 'run_id' not in report or report['status'] not in ('completed', 'incomplete'):
+                break
+            row = db.execute('SELECT * FROM research_runs WHERE run_id=?', (report['run_id'],)).fetchone()
+            from .research_continuation import known_cost
+            actual = report.get('metrics', {}).get('actual_cost')
+            if not known_cost(actual) or actual > settings.request_budget:
+                break
+            if report['status'] != 'completed':
+                if not quarantinable(db, row):
+                    break
+                consecutive += 1
+                total_failures += 1
+                reports[-1].update(quarantined=True, consecutive_quarantined=consecutive, total_quarantined=total_failures)
+                if consecutive >= max_consecutive_failures or total_failures >= max_total_failures:
+                    reports[-1]['stop_reason'] = 'quarantine_limit'
+                    break
+            else:
+                consecutive = 0
+        elif 'metrics' in report:
             actual = report['metrics'].get('actual_cost')
             charged += actual if actual is not None else settings.request_budget
             if actual is None or actual > settings.request_budget or report['status'] != 'completed':
                 break  # Unknown billing, invalid result or exceeded reservation: operator review.
+    if continue_record_failures and reports and not preview:
+        reports[-1]['batch_coverage'] = dict(
+            attempted=sum('run_id' in r and r['status'] not in ('skipped', 'blocked') for r in reports),
+            completed=sum(r['status'] == 'completed' for r in reports),
+            quarantined=sum(bool(r.get('quarantined')) for r in reports))
     return reports or [dict(status='blocked',blockers=['no_permitted_unresearched_candidates'])]
 
 

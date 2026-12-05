@@ -96,6 +96,8 @@ def main(argv=None):
     research.add_argument('--campaign', default='business_paid')
     research.add_argument('--limit', type=int, default=1)
     research.add_argument('--force', action='store_true')
+    research.add_argument('--continue-record-failures', action='store_true', help='Opt in to bounded quarantine; budget becomes cumulative database research spending')
+    research.add_argument('--billing-directory', help='Existing semantic billing directory to reconcile in continuation mode')
     research.add_argument('--preview', '--dry-run', action='store_true')
     research.add_argument('--backend', default='openrouter')
     research.add_argument('--model')
@@ -123,6 +125,9 @@ def main(argv=None):
     for command in ('research-prefer','research-accept-contacts','research-diagnostics','research-revalidate'):
         rp = sub.add_parser(command)
         rp.add_argument('--run', required=True, type=int)
+        if command == 'research-revalidate':
+            rp.add_argument('--adjudication', help='Explicit local human identity-name adjudication JSON')
+            rp.add_argument('--sources', help='Acquired local source document inventory JSON')
     for command in ('research-verify', 'research-verification-history'):
         vp = sub.add_parser(command, help='Explicit verification receipts; no database writes')
         vp.add_argument('--run', type=int, required=True)
@@ -183,13 +188,21 @@ def main(argv=None):
                     if args.budget is not None:
                         values['batch_budget'] = args.budget
                     from .verification import load_json
-                    report = run_batch(db,args.campaign,ResearchSettings(**values),organization_id=args.id,limit=args.limit,force=args.force,preview=args.preview,public_input=load_json(args.public_input,12000) if args.public_input else None)
+                    report = run_batch(db,args.campaign,ResearchSettings(**values),organization_id=args.id,limit=args.limit,force=args.force,preview=args.preview,continue_record_failures=args.continue_record_failures,billing_directory=args.billing_directory,public_input=load_json(args.public_input,12000) if args.public_input else None)
                 elif args.command == 'research-authorize':
                     targets = {field:getattr(args,field) or os.environ.get('OPENROUTER_'+field.upper()) or getattr(ResearchSettings(),field) for field in ('backend','provider','search_engine','fetch_engine')}
                     report = {'authorization_id':authorize(db,args.id,args.campaign,args.source_permission,args.external_approved,args.reason,settings=ResearchSettings(**targets))}
                 elif args.command in ('research-diagnostics','research-revalidate'):
                     from .research_diagnostics import inspection, revalidate
-                    report = (inspection if args.command == 'research-diagnostics' else revalidate)(db,args.run)
+                    if args.command == 'research-diagnostics':
+                        report = inspection(db, args.run)
+                    else:
+                        from .verification import load_json
+                        if bool(args.adjudication) != bool(args.sources):
+                            raise ValueError('adjudication and acquired sources must be supplied together')
+                        report = revalidate(db, args.run,
+                            adjudication=load_json(args.adjudication, 32000) if args.adjudication else None,
+                            sources=load_json(args.sources) if args.sources else ())
                 elif args.command == 'research-accept-contacts':
                     report = {'new_contacts':accept_contacts(db,args.run), 'verification_status':'unverified'}
                 elif args.command == 'research-prefer':

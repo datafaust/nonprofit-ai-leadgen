@@ -307,6 +307,20 @@ uv run nonprofit-leadgen --db ISOLATED_DB research-revalidate --run RUN_ID
 
 Revalidation makes no network calls, incurs no API cost and never promotes output or alters history. It reports the current validator/dossier schema versions; older runs without original output report `unavailable`. Output remains untrusted even when current validation passes. The detail viewer shows failed-run diagnostics and escaped rejected text in a collapsed panel. No web mutation endpoint was added.
 
+Offline replay also accepts an explicit version-1 local human name adjudication
+with `research-revalidate --run RUN_ID --adjudication LOCAL_JSON --sources ACQUIRED_DOCUMENTS_JSON`.
+Exact run/input/output/diagnostic and acquired block hashes are required. Classification
+alone never accepts an identity; structural/reference/domain/conflict errors remain vetoes.
+Replay never changes stored status, contacts or canonical identities.
+
+`research --continue-record-failures` explicitly enables bounded quarantine (two
+consecutive or three total failures). In this mode `--budget` is cumulative across
+all research history in the isolated database. Supply `--billing-directory` when
+semantic charges share that allowance. Unknown costs, unsettled journals and systemic
+failures stop; force and retries are forbidden. Default batches and existing evaluation
+drivers retain their current stops. These options do not authorize resuming the frozen
+cohort. See [the implementation and artifact contract](docs/M3.1d.5.md).
+
 Limits: 250,000 UTF-8 bytes of original structured text; excess is an explicitly marked prefix that cannot reproduce the original offline. Parsed candidate JSON is retained separately only within 250,000 encoded bytes; otherwise `candidate_omitted` is true. Normalized citations are capped at 150 and 250,000 encoded bytes with `citations_truncated` on overflow. Completion status and termination reason are capped at 100 characters. A 4,000,000-byte database constraint bounds the complete JSON artifact, including escaping. No HTTP bodies/envelopes, request headers, cookies, credentials or environment are archived. Local retention/cleanup remains manual; do not commit or upload diagnostic artifacts. See [the diagnostic report](docs/M3.1a.1.md) for failure semantics, schema audit and the separately authorized live-test procedure. Operational migration/deployment is separate from this change.
 
 Diagnostics additionally retain bounded item metadata (at most 100 output items and

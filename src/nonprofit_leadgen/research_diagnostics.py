@@ -74,7 +74,7 @@ def inspection(db, run_id):
         note=None if diagnostic else 'Original output unavailable; this run predates diagnostic retention')
 
 
-def revalidate(db, run_id):
+def revalidate(db, run_id, *, adjudication=None, sources=()):
     """Read-only; imports no backend and never repairs, promotes, or rewrites history."""
     report = inspection(db, run_id)
     d = report['diagnostic']
@@ -99,10 +99,25 @@ def revalidate(db, run_id):
     errors = identity_diagnostics(candidate, d.get('identity_claims', {}))
     if 'no_evidence' in validation_warnings:
         errors.append(issue('dossier_validation', 'missing_evidence', 'evidence', 'No supporting evidence was returned'))
+    from .research_identity import classify_names, adjudicated_name
+    relationship = classify_names(d.get('identity_claims', {}).get('name'), candidate['organization_identity']['name'])
+    applied = False
+    if adjudication is not None:
+        row = dict(db.execute('SELECT * FROM research_runs WHERE run_id=?', (run_id,)).fetchone())
+        try:
+            approved = adjudicated_name(row, d, candidate, adjudication, sources)
+        except (ValueError, TypeError, KeyError, RecursionError):
+            errors.append(issue('adjudication', 'invalid_adjudication', '$', 'Adjudication bindings or acquired evidence are invalid'))
+        else:
+            # No adjudication can erase contradictory identity/domain evidence.
+            if approved and all(e['code'] == 'identity_name_differs' for e in errors):
+                applied = bool(errors)
+                errors = []
     warnings = []
     if d.get('citations_truncated'):
         warnings.append('Provider citation metadata was truncated to the diagnostic storage limit')
     if d.get('completion_status') not in (None, 'completed'):
         warnings.append('Provider output was incomplete; structural validation does not establish provider completion')
     return dict(result, outcome='failed' if errors else 'passed', errors=errors, warnings=warnings,
-        identity_checked=bool(d.get('identity_claims')))
+        identity_checked=bool(d.get('identity_claims')), name_relationship=relationship,
+        adjudication_applied=applied, original_errors=d.get('errors', []))
