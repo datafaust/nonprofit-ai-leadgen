@@ -1,3 +1,36 @@
+## M3.1d.4 — Frozen diverse-cohort continuation (evaluated; stopped safely)
+
+Reconciled all ten frozen UUIDs/order/selection hashes, prior attempts, original
+receipts and all 77 settled semantic reservations. Entry allowance $1.28558020;
+three unattempted records eligible. Three $0.25 research reservations plus one
+shared $0.25 semantic ceiling fit ($1.00); actual serial execution remains subject
+to existing noncompletion/systemic/billing stops. No cohort substitutions or holds
+cleared, no operational writes, retries, fallback, framework or verifier changes.
+
+One new Run 13 (Law Offices Of Xuejie Wong) returned a name with PLLC; unchanged
+identity validation marked it incomplete and stopped the sequence. $0.03371445,
+14.709498 s; no local acquisition or semantic calls. Offline completed-dossier gate
+failed with zero facts. Final coverage: 2 completed accounting records, 3 incomplete
+attempts, 3 identity/site holds, 2 eligible unattempted law/veterinary records.
+Cumulative cohort experiment cost $0.30402675; remaining **$1.25186575**. No automatic
+restart or failed-record retry; original output/diagnostics preserved independently.
+
+Reinspected all 50 prior machine acceptances against actual cited blocks; all 201
+citations resolve, but five omit material components. Separate agent-audited subset
+retains 45 facts, human review pending; original machine totals remain 50 supported,
+24 partial, 14 insufficient. No new cross-sector semantic result: only accounting
+completed (2/5 attempted; 2/10 frozen). Useful owner/CTO, ADP, TaxDome/QuickBooks and
+intake/payment context does not establish buying need or outreach readiness.
+M3.2 remains optional/unjustified here; M4 is not validated for autonomous use.
+At most a separately scoped human-adjudicated contact study is supported; review
+identity conflicts and this stop before any explicit continuation.
+
+579 tests pass (17.59 s); compatibility, lock and whitespace checks pass. All 915
+prior data hashes and original rows across 21 tables unchanged; only Run 13 added
+to a new isolated copy, integrity/FK pass. Scoped docs committed/pushed on existing
+feature branch; PR #7 remains open/unmerged; existing user changes preserved.
+See [per-organization results, costs, audit and security review](docs/M3.1d.4.md).
+
 ## M3.1d.3 — OpenRouter semantic verification (complete)
 
 Semantic verification selects OpenRouter (default, `openai/gpt-5-mini`, minimal
