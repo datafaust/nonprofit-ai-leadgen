@@ -231,17 +231,20 @@ the checkout; standalone wheel deployments should use exported environment varia
 The backend sends only the reviewed name, website claim, category, city/state/ZIP,
 organization type and public description to OpenRouter, the explicitly configured
 model provider and hosted search/fetch executors. Notes, outreach history, unrelated
-contacts and Census context remain local. Preview the actual fields first. All
-inventory source-use permissions remain unresolved until individually reviewed;
-technical campaign eligibility alone never grants research permission.
+contacts and Census context remain local. Preview the actual fields first. The owner’s standing authorization covers these public fields for OpenRouter, OpenAI
+inference and Exa search/fetch. No per-organization external grant is required. Dataset
+reuse permissions remain separate: use the existing versioned `source_permissions`
+configuration for source-level decisions, preserving unresolved/denied states. See
+[M3.1d.0 policy and evaluation](docs/M3.1d.0.md).
 
 ```bash
 # Use an isolated, explicitly migrated database; do not develop on data/nonprofits.db.
 # Set OPENROUTER_API_KEY in the project-root .env or your shell/secret manager.
 export OPENROUTER_MODEL=openai/gpt-4.1-mini
 uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research --id ORGANIZATION_ID --preview
-# Only after source-use review and operator approval for this organization:
-uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research-authorize --id ORGANIZATION_ID --source-permission approved --external-approved --reason 'Record the source permission basis and public identity review here'
+# Approved dataset public fields need no individual grant.
+# For restricted/unresolved imports, use independently sourced facts:
+# add --public-input /path/to/local-public-input.json (format below).
 uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research --id ORGANIZATION_ID --budget 0.25 --request-budget 0.25
 uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research-history --id ORGANIZATION_ID
 uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research-status
@@ -251,8 +254,8 @@ uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research-accep
 ```
 
 The model above is a low-cost evaluation candidate, not an evaluated recommendation.
-Override `--model`, `--provider`, `--search-engine`, `--fetch-engine` or corresponding
-`OPENROUTER_*` variables. Native/auto engines are deliberately unavailable in M3:
+Select `--model` or `OPENROUTER_MODEL` explicitly. Standing destinations are
+`OpenAI` with `exa` search/fetch through `openrouter`; other destination settings are blocked. Native/auto engines are deliberately unavailable in M3:
 their search limits vary by provider. A live capability preflight requires both tool
 and structured-output support for the selected endpoint, without provider fallback.
 Combination quality still needs live evaluation. No API calls occur during preview.
@@ -266,9 +269,9 @@ costs, the isolated successful run and remaining factual-review limitations.
 
 Research defaults to one organization, maximum ten per batch. A campaign batch uses
 `research --campaign business_paid --limit 3 --budget 0.75 --request-budget 0.25`.
-It selects only explicitly authorized, currently eligible candidates and skips prior
+It selects currently eligible candidates with permitted source data and skips prior
 research history. `--force` creates a new run after operator review; it cannot bypass
-permissions, approved provider/executor destinations, suppression, prior-contact holds or an active run. Changing providers/executors requires repeating authorization with the matching service flags. For an abandoned
+permissions, approved provider/executor destinations, suppression, prior-contact holds or an active run. Historical grants cannot authorize destinations outside the standing policy. For an abandoned
 request, inspect billing, stop the original process and use `research-status
 --recover-run RUN_ID`; recovery never retries the request. Limits are configurable;
 unknown costs/errors stop the batch, and local reservations cannot cap an in-flight
@@ -317,15 +320,35 @@ limitations, source authorization and isolated operator instructions.
 ```bash
 uv run nonprofit-leadgen --db data/validation/m319/isolated.db research-verify \
   --run 6 --sources data/validation/m318/sources.json \
-  --directory data/validation/m319/operator-offline
+  --directory data/validation/m319/operator-offline --approved-urls /path/to/empty-list.json
 uv run nonprofit-leadgen --db data/validation/m319/isolated.db research-verification-history \
   --run 6 --directory data/validation/m319/operator-offline
 ```
 
-Default execution uses retained sources only, with no network or model calls.
+Default execution reuses retained sources and acquires missing relevant public evidence
+URLs under the standing policy (maximum 25 URLs per execution). To guarantee offline
+source reuse, pass `--approved-urls` pointing to a local JSON file containing `[]`.
 `--local-semantic` explicitly enables the installed `qwen3.8-27b-16k:latest` model
 at loopback Ollama; it never downloads or switches models. Optional `--approved-urls`
-accepts a JSON list of at most 25 exact, operator-reviewed permitted source URLs for
-the existing bounded robots-aware acquisition transport. Candidate model URLs are
-not authorization. No hosted verification, automatic research hook or scheduler is
+optionally narrows acquisition to a JSON list of at most 25 exact URLs; individual
+URL approval is unnecessary. `--restricted-urls` supplies exact URL prohibitions that
+also exclude retained material and apply at every redirect. Yelp is excluded from local
+acquisition and hosted search/fetch; provider compliance remains an external boundary.
+Candidate model URLs must pass the existing bounded robots-aware transport and
+source/identity checks. No hosted verification, automatic research hook or scheduler is
 included. No new environment variable is required.
+
+Independent public inputs are a small local JSON document, supplied with `research
+--id ORGANIZATION_ID --public-input PATH`. Only `fields` go to the provider; provenance
+is retained locally in the run configuration. Omitted fields never fall back to imports.
+For example (synthetic data):
+
+```json
+{"fields":{"name":"Example Organization","website":"https://example.org/"},"source_url":"https://example.org/about","retrieved_at":"2026-12-04T12:00:00+00:00"}
+```
+
+The source and timestamp document evidence, not proof of ownership or licensing.
+Do not copy restricted imports into this document. Human source/identity review remains
+necessary where ambiguous; no manual external-processing approval is needed. The
+legacy `research-authorize` command remains for historical source decisions and explicit
+holds; routine research does not require it. No schema migration or new service is needed.

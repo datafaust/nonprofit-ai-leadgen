@@ -55,7 +55,8 @@ def test_reasoning_persistence_and_historical_fingerprints(db):
         execute(db, oid, 'business_paid', settings, force=True, backend=fake())
         row = history(db)[0]
         config = json.loads(row['configuration_json'])
-        expected = dict(old, reasoning_effort=effort) if effort else old
+        expected = dict(old, reasoning_effort=effort) if effort else dict(old)
+        expected['authorization_policy'] = 'public-organizational-research-1'
         assert config == expected
         assert row['configuration_fingerprint'] == fingerprint(expected)
     rows = history(db)

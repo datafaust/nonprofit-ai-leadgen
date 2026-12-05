@@ -24,6 +24,19 @@ MAX_PAGE_BYTES = 1024
 MAX_BATCH = 25
 
 
+RESTRICTED_RESEARCH_DOMAINS = ('yelp.com',)
+
+
+def research_source_restricted(url, restricted_urls=()):
+    """Source-use restrictions are distinct from DNS/SSRF validation."""
+    try:
+        host = (urlsplit(url).hostname or '').lower().rstrip('.')
+        return url in restricted_urls or any(host == d or host.endswith('.' + d)
+            for d in RESTRICTED_RESEARCH_DOMAINS)
+    except ValueError:
+        return True
+
+
 class UnsafeURL(Exception):
     pass
 

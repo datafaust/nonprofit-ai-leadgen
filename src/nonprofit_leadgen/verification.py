@@ -1,8 +1,8 @@
 """Explicit local verification; receipts never promote research or contacts.
 
 SQLite is read only. Retained source files and local model output are untrusted.
-No human reference labels enter this module. All source fetching is opt-in and
-limited to an operator-approved exact URL list through the existing transport.
+No human reference labels enter this module. Relevant public evidence URLs use
+the standing acquisition policy through the existing bounded transport.
 """
 import copy
 import json
@@ -112,12 +112,18 @@ class BlockParser(PageParser):
             self.text.append('\n')
 
 
-def acquire(urls, approved_urls, documents):
+def acquire(urls, approved_urls, documents, restricted_urls=()):
     """Execution-local URL cache; no link discovery, off-domain redirects or PDFs."""
-    docs = list(documents)
+    docs = [d for d in documents if not any(net.research_source_restricted(u, restricted_urls)
+        for u in (d['url'], d.get('requested_url', d['url'])))]
     receipts, cache, ready = [], {}, {}
     reused = 0
-    for url in sorted(set(urls)):
+    for index, url in enumerate(sorted(set(urls))):
+        # Restrictions apply even to cached material; approval cannot override them.
+        if net.research_source_restricted(url, restricted_urls):
+            receipts.append(dict(url=url, status='disallowed', limitation='Explicit source-use restriction.'))
+            docs = [d for d in docs if d['url'] != url and d.get('requested_url') != url]
+            continue
         existing = [d for d in docs if d['url'] == url or d.get('requested_url') == url]
         if existing:
             reused += 1
@@ -125,12 +131,15 @@ def acquire(urls, approved_urls, documents):
             continue
         row = dict(url=url, status='disallowed')
         receipts.append(row)
-        if url not in approved_urls:
+        if approved_urls is not None and url not in approved_urls:
             row['limitation'] = 'Exact URL not authorized for this execution.'
+            continue
+        if index >= 25:
+            row['limitation'] = 'Per-execution acquisition limit reached.'
             continue
         try:
             _, host = net.validate_url(url)
-            html, final = _fetch_html(url, host, cache, ready, time.sleep)
+            html, final = _fetch_html(url, host, cache, ready, time.sleep, restricted_urls=restricted_urls)
             parser = BlockParser()
             parser.feed(html.decode('utf8', errors='replace'))
             blocks = [re.sub(r'\s+', ' ', x).strip() for x in ''.join(parser.text).split('\n')]
@@ -355,11 +364,13 @@ def local_semantic(targets, documents, as_of):
 
 
 def verify_research_run(db, run_id, *, directory='data/verification', documents=(),
-                        approved_urls=(), semantic=False, as_of=None):
+                        approved_urls=None, restricted_urls=(), semantic=False, as_of=None):
     """Append independent receipt; no DB writes, inference retries or hosted calls."""
     if (type(run_id) is not int or run_id < 1 or type(semantic) is not bool or
-            not isinstance(approved_urls,(list,tuple)) or len(approved_urls)>25 or
-            any(not isinstance(u,str) or len(u)>2048 for u in approved_urls)):
+            (approved_urls is not None and (not isinstance(approved_urls,(list,tuple)) or len(approved_urls)>25 or
+            any(not isinstance(u,str) or len(u)>2048 for u in approved_urls))) or
+            not isinstance(restricted_urls,(list,tuple)) or len(restricted_urls)>100 or
+            any(not isinstance(u,str) or len(u)>2048 for u in restricted_urls)):
         raise ValueError('invalid verification settings or acquisition authorization list')
     directory = Path(directory)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -372,7 +383,8 @@ def verify_research_run(db, run_id, *, directory='data/verification', documents=
     db_path = str(Path(databases[0][2]).resolve()) if databases[0][2] else ':memory:'
     config = dict(version=VERSION, implementation=IMPLEMENTATION, as_of=as_of, recent_days=365, semantic=semantic,
         model=MODEL, options=OPTIONS, think=False, prompt_sha256=checks.fingerprint(PROMPT),
-        semantic_schema=SEMANTIC_SCHEMA, approved_urls=sorted(set(approved_urls)))
+        semantic_schema=SEMANTIC_SCHEMA, acquisition_policy='public-organizational-sources-1',
+        approved_urls=sorted(set(approved_urls)) if approved_urls is not None else None, restricted_urls=sorted(set(restricted_urls)))
     report = dict(verification_id=attempt, research_run_id=run_id, database=db_path,
         verified_at=stamp, status='running', configuration=config,
         configuration_fingerprint=checks.fingerprint(json.dumps(config,sort_keys=True)),
@@ -393,7 +405,8 @@ def verify_research_run(db, run_id, *, directory='data/verification', documents=
         documents = validate_documents(list(documents))
         tick = time.monotonic()
         documents, acquisitions, reused = acquire(
-            [u for t in targets for u in t['candidate_source_urls']],set(approved_urls),documents)
+            [u for t in targets for u in t['candidate_source_urls']],
+            set(approved_urls) if approved_urls is not None else None,documents,restricted_urls)
         useful_urls = {u for t in targets for u in t['candidate_source_urls']}
         documents = [d for d in documents if d['url'] in useful_urls or d.get('requested_url') in useful_urls]
         report['sources'] = documents

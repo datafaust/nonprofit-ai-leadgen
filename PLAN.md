@@ -1,3 +1,40 @@
+## M3.1d.0 — Simplify research authorization (complete; evaluation stopped safely)
+
+Owner standing policy permits the eight public organization fields to OpenRouter,
+OpenAI inference and Exa search/fetch. Individual external grants, grant-inventory
+batch selection and mandatory exact URL approvals are removed from routine research.
+Historical records/legacy CLI and explicit denials remain. Dataset permissions reuse
+the existing versioned configuration; unresolved/denied imports are not reuse authority.
+Independent public fields plus URL/timestamp provenance have no import fallback.
+Other destinations/private fields are blocked even with legacy grants. Yelp domain
+restrictions apply to hosted tools, accepted evidence, cached material and redirects.
+Existing eligibility, contact/identity holds, private routing, SSRF/TLS/robots/rate/
+size/MIME controls, reservations, validation, receipts and human acceptance remain.
+No schema, dependency, service, unattended crawler, outreach or operational deployment.
+
+Frozen cohort reassessed unchanged: seven prepared with independent public inputs;
+three actual site/identity holds, no replacements. One nonprofit enrollment occurs
+only in the new isolated copy. Run 9 attempted first, then the existing noncompletion
+stop halted all further paid requests: unknown summary evidence reference; no repair
+or retry. Verification's completed-dossier gate rejects it, with zero local/hosted
+verification inference. No supported subset, contact, preference or outreach approval.
+Actual $0.07813730; remaining allowance $1.47775520; reservation unchanged at $0.25.
+Six prepared candidates remain unexecuted because of the stop, not individual grants.
+No held-out precision/recall/readiness or review-time conclusion is available.
+
+Full regression 521 passed; 20 new policy tests. Dependency compatibility, lock and
+whitespace checks pass; no advisory scan claimed. All 651 pre-existing local artifact
+fingerprints unchanged. Original rows across all 21 tables preserved; only Run 9 and
+one membership added in the isolated copy; integrity/FK pass. Operational DB, imports,
+Runs 1–8, grants, contacts, preferences and user changes remain unchanged. A local
+exclusive-ledger update error was recovered from saved actual-cost metrics without
+repeat inference; original reserved ledger retained. Source import reuse remains
+unresolved; official program/category/site identity holds are documented separately.
+See [policy, evaluation, preservation and security review](docs/M3.1d.0.md).
+Local evidence stays ignored under data/validation/m320/. Existing feature branch and
+PR #7 remain open/unmerged. User PLAN/.gitignore/untracked report changes stay outside
+the scoped commit. No further paid experiment or operational database change performed.
+
 ## M3.1c.2 — Minimal verification integration (Phase A complete; Phase B authorization-blocked)
 
 Explicit read-only `research-verify` / `research-verification-history` reuse the

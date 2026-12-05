@@ -107,7 +107,7 @@ def test_input_minimization_and_authorization(db):
     assert set(prepare_input(db,oid)) <= {'name','website','category','city','state','zip_code','organization_type','description'}
     assert 'Ignore all' not in json.dumps(prepare_input(db,oid))
     gate=check_authorization(db,oid,'business_paid')
-    assert gate['technical_eligibility']=='eligible' and set(gate['blockers'])=={'source_permission','operator_authorization'}
+    assert gate['technical_eligibility']=='eligible' and set(gate['blockers'])=={'source_permission'}
     backend=fake()
     assert execute(db,oid,'business_paid',SETTINGS,backend=backend)['status']=='blocked'
     backend.research.assert_not_called()
@@ -116,7 +116,7 @@ def test_input_minimization_and_authorization(db):
     authorize(db,oid,'business_paid','approved',True,'Synthetic permission reviewed')
     assert check_authorization(db,oid,'business_paid')['allowed']
     db.execute("UPDATE organizations SET name='Changed identity' WHERE organization_id=?",(oid,));db.commit()
-    assert 'authorization_stale' in check_authorization(db,oid,'business_paid')['blockers']
+    assert 'source_permission' in check_authorization(db,oid,'business_paid')['blockers']
 
 
 @pytest.mark.parametrize('gate', ['suppression','manual','identity','prior','workflow','source_denied'])
@@ -386,7 +386,7 @@ def test_authorization_revocation_and_source_revision(db):
     assert not check_authorization(db,oid,'business_paid')['allowed']
     authorize(db,oid,'business_paid','approved',True,'Explicitly reapprove source reviewed')
     db.execute("UPDATE source_records SET extracted_at='2026-12-05' WHERE organization_id=?",(oid,));db.commit()
-    assert 'authorization_stale' in check_authorization(db,oid,'business_paid')['blockers']
+    assert 'source_permission' in check_authorization(db,oid,'business_paid')['blockers']
 
 
 def test_unknown_and_over_budget_outcomes_stop_without_retries(db):
@@ -477,4 +477,4 @@ def test_authorization_is_bound_to_approved_external_destinations(db):
     assert 'destination_authorization' in execute(db,oid,'business_paid',changed,backend=backend)['blockers']
     backend.research.assert_not_called()
     authorize(db,oid,'business_paid','approved',True,'Explicitly approve updated research destinations',settings=changed)
-    assert execute(db,oid,'business_paid',changed,backend=backend)['status']=='completed'
+    assert execute(db,oid,'business_paid',changed,backend=backend)['status']=='blocked'

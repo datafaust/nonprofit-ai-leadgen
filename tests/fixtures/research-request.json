@@ -17,7 +17,8 @@
         "max_uses": 3,
         "max_results": 4,
         "max_total_results": 12,
-        "search_context_size": "low"
+        "search_context_size": "low",
+        "excluded_domains": ["yelp.com"]
       }
     },
     {
@@ -25,7 +26,8 @@
       "parameters": {
         "engine": "exa",
         "max_uses": 6,
-        "max_content_tokens": 4000
+        "max_content_tokens": 4000,
+        "blocked_domains": ["yelp.com"]
       }
     }
   ],

@@ -92,6 +92,7 @@ def main(argv=None):
     suppression.add_argument('--reason',required=True)
     research = sub.add_parser('research', help='Explicit bounded external research; preview makes no API calls')
     research.add_argument('--id')
+    research.add_argument('--public-input', help='Independent public fields and source provenance JSON; requires --id')
     research.add_argument('--campaign', default='business_paid')
     research.add_argument('--limit', type=int, default=1)
     research.add_argument('--force', action='store_true')
@@ -107,7 +108,7 @@ def main(argv=None):
         research.add_argument('--'+option, type=int)
     research.add_argument('--budget', type=float, help='Explicit USD batch reservation limit required for live calls')
     research.add_argument('--request-budget', type=float, help='Explicit USD per-request reservation required for live calls')
-    authorization = sub.add_parser('research-authorize', help='Record organization-specific source review and operator approval')
+    authorization = sub.add_parser('research-authorize', help='Legacy audit decisions/revocations; routine standing-policy research needs no grant')
     authorization.add_argument('--id', required=True)
     authorization.add_argument('--campaign', default='business_paid')
     authorization.add_argument('--source-permission', choices=('approved','unresolved','denied'), required=True)
@@ -128,7 +129,8 @@ def main(argv=None):
         vp.add_argument('--directory', default='data/verification')
         if command == 'research-verify':
             vp.add_argument('--sources', help='Retained source document JSON; no review labels')
-            vp.add_argument('--approved-urls', help='JSON list of exact URLs authorized for bounded acquisition')
+            vp.add_argument('--approved-urls', help='Optional narrowing URL list; [] disables acquisition')
+            vp.add_argument('--restricted-urls', help='JSON list of prohibited source URLs, including retained sources')
             vp.add_argument('--local-semantic', action='store_true', help='Use installed local Ollama model; no hosted fallback')
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
@@ -137,12 +139,12 @@ def main(argv=None):
         try:
             with read_only(args.db) as db:
                 if args.command == 'research-verify':
-                    urls = load_json(args.approved_urls) if args.approved_urls else []
-                    if not isinstance(urls, list) or len(urls) > 25 or any(not isinstance(u,str) for u in urls):
+                    urls = load_json(args.approved_urls) if args.approved_urls else None
+                    if urls is not None and (not isinstance(urls, list) or len(urls) > 25 or any(not isinstance(u,str) for u in urls)):
                         raise ValueError('approved URLs must be a list of at most 25 exact source URLs')
                     report = verify_research_run(db, args.run, directory=args.directory,
                         documents=load_json(args.sources) if args.sources else [], approved_urls=urls,
-                        semantic=args.local_semantic)
+                        semantic=args.local_semantic, restricted_urls=load_json(args.restricted_urls) if args.restricted_urls else ())
                     print(json.dumps({k:report[k] for k in ('verification_id','research_run_id','status','receipt_path','metrics')}))
                     return 1 if report['status']=='failed' else 0
                 report = verification_history(db,args.run,args.directory)
@@ -175,7 +177,8 @@ def main(argv=None):
                             values[field] = value
                     if args.budget is not None:
                         values['batch_budget'] = args.budget
-                    report = run_batch(db,args.campaign,ResearchSettings(**values),organization_id=args.id,limit=args.limit,force=args.force,preview=args.preview)
+                    from .verification import load_json
+                    report = run_batch(db,args.campaign,ResearchSettings(**values),organization_id=args.id,limit=args.limit,force=args.force,preview=args.preview,public_input=load_json(args.public_input,12000) if args.public_input else None)
                 elif args.command == 'research-authorize':
                     targets = {field:getattr(args,field) or os.environ.get('OPENROUTER_'+field.upper()) or getattr(ResearchSettings(),field) for field in ('backend','provider','search_engine','fetch_engine')}
                     report = {'authorization_id':authorize(db,args.id,args.campaign,args.source_permission,args.external_approved,args.reason,settings=ResearchSettings(**targets))}

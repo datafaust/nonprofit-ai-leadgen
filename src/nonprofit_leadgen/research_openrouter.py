@@ -12,6 +12,7 @@ import requests
 from .research_types import ResearchSettings, ResearchResult, ResearchError
 from .research_schema import DOSSIER_SCHEMA, safe_url
 from .research_prompts import research_prompt
+from .website_check import RESTRICTED_RESEARCH_DOMAINS
 
 API = 'https://openrouter.ai/api/v1'
 
@@ -232,6 +233,16 @@ class OpenRouterBackend:
 
     def research(self, organization, settings):
         settings.validate()
+        from .research import INPUT_FIELDS, STANDING_DESTINATIONS, destinations
+        if destinations(settings) != STANDING_DESTINATIONS:
+            raise ResearchError('destination_authorization')
+        if not isinstance(organization, dict) or set(organization) - set(INPUT_FIELDS):
+            raise ResearchError('unapproved_research_fields')
+        if any(not isinstance(v, str) or len(v) > (3000 if k == 'description' else 2048)
+               for k,v in organization.items()):
+            raise ResearchError('invalid_research_fields')
+        if organization.get('website') and not safe_url(organization['website']):
+            raise ResearchError('unsafe_research_website')
         key = os.environ.get('OPENROUTER_API_KEY', '')
         if not key or not re.fullmatch(r'[A-Za-z0-9_.-]{12,512}', key):
             raise ResearchError('missing_or_invalid_openrouter_key')
@@ -262,9 +273,10 @@ class OpenRouterBackend:
             messages=[{'role':'system','content':prompt}, {'role':'user','content':user}],
             tools=[{'type':'openrouter:web_search','parameters':dict(engine=settings.search_engine,
                        max_uses=settings.max_searches, max_results=settings.max_results,
-                       max_total_results=settings.max_searches * settings.max_results, search_context_size='low')},
+                       max_total_results=settings.max_searches * settings.max_results, search_context_size='low',
+                       excluded_domains=list(RESTRICTED_RESEARCH_DOMAINS))},
                    {'type':'openrouter:web_fetch','parameters':dict(engine=settings.fetch_engine,
-                       max_uses=settings.max_fetches, max_content_tokens=4000)}],
+                       max_uses=settings.max_fetches, max_content_tokens=4000, blocked_domains=list(RESTRICTED_RESEARCH_DOMAINS))}],
             max_tool_calls=settings.max_tool_calls, max_tokens=settings.max_output_tokens,
             response_format=dict(type='json_schema', json_schema=dict(name='organization_dossier_v1', strict=True, schema=DOSSIER_SCHEMA)))
         if settings.reasoning_effort is not None:

@@ -89,10 +89,12 @@ def _contact_link(base, href, origin_host):
     return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", "", ""))
 
 
-def _fetch_html(url, origin_host, robots_cache, host_ready, pause):
+def _fetch_html(url, origin_host, robots_cache, host_ready, pause, restricted_urls=()):
     current = url
     for _ in range(net.MAX_REDIRECTS + 1):
         parts, host = net.validate_url(current)
+        if net.research_source_restricted(current, restricted_urls):
+            raise net.UnsafeURL("source-use restriction")
         if not net._same_site(origin_host, host):
             raise net.UnsafeURL("external redirect")
         origin = (parts.scheme, host)

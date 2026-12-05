@@ -11,6 +11,9 @@ from .qualification import load_config, rank_campaign, select_batch
 from .research_types import ResearchError, ResearchResult, ResearchSettings
 from .research_openrouter import backend_for
 from .research_schema import SCHEMA_VERSION, validate_dossier, safe_url, identity_diagnostics
+from .website_check import research_source_restricted
+
+STANDING_DESTINATIONS = dict(backend='openrouter', provider='OpenAI', search_engine='exa', fetch_engine='exa')
 
 INPUT_FIELDS = ('name', 'website', 'category', 'city', 'state', 'zip_code', 'organization_type', 'description')
 
@@ -27,24 +30,38 @@ def fingerprint(value):
     return hashlib.sha256(encoded(value).encode()).hexdigest()
 
 
-def prepare_input(db, organization_id):
+def prepare_input(db, organization_id, public_input=None):
     row = db.execute('SELECT * FROM organizations WHERE organization_id=?', (organization_id,)).fetchone()
     if row is None:
         raise ValueError('unknown organization')
+    if public_input is not None:
+        # Independently recovered public facts never fall back to restricted imported fields.
+        if (not isinstance(public_input, dict) or set(public_input) != {'fields','source_url','retrieved_at'}
+                or not safe_url(public_input['source_url'])
+                or not isinstance(public_input['retrieved_at'], str) or len(public_input['retrieved_at']) > 80):
+            raise ValueError('independent public input requires source URL and timestamp')
+        datetime.fromisoformat(public_input['retrieved_at'])
+        if research_source_restricted(public_input['source_url']):
+            raise ValueError('restricted independent source')
+        row = public_input['fields']
+        if not isinstance(row, dict) or set(row) - set(INPUT_FIELDS) or not row.get('name'):
+            raise ValueError('only approved public organization fields are allowed')
     result = {}
     for field in INPUT_FIELDS:
-        value = row[field]
+        value = row[field] if field in row.keys() else None
+        if value is not None and not isinstance(value, str):
+            raise ValueError('organization fields must be text')
         if value:
             if not isinstance(value, str) or len(value) > (3000 if field == 'description' else 2048):
                 raise ValueError('oversized organization input; review locally')
             result[field] = value
-    if result.get('website') and not safe_url(result['website']):
+    if result.get('website') and (not safe_url(result['website']) or research_source_restricted(result['website'])):
         raise ValueError('unsafe organization website claim')
     return result
 
 
 def input_fingerprint(db, organization_id):
-    # Reauthorization is necessary after identity or source evidence changes.
+    # Historical source-review fingerprints remain available for audit.
     sources = [dict(r) for r in db.execute('SELECT * FROM source_records WHERE organization_id=? ORDER BY source,source_record_id', (organization_id,))]
     return fingerprint({'input':prepare_input(db, organization_id), 'sources':sources})
 
@@ -81,29 +98,37 @@ def current_config(db, campaign):
     return config
 
 
-def check_authorization(db, organization_id, campaign, settings=None):
+def check_authorization(db, organization_id, campaign, settings=None, public_input=None):
     # Never trust a saved ranking snapshot; M2 recomputes cross-campaign contact/identity holds.
     results, _ = rank_campaign(db, campaign, current_config(db,campaign), date.today().isoformat())
     result = next((r for r in results if r['organization_id'] == organization_id), None)
-    return _gate(db, organization_id, campaign, result, settings)
+    return _gate(db, organization_id, campaign, result, settings, public_input)
 
 
-def _gate(db, organization_id, campaign, result, settings=None):
+def _gate(db, organization_id, campaign, result, settings=None, public_input=None):
     blockers = []
     if result is None or result['eligibility'] != 'eligible':
         blockers.append('technical_eligibility')
     grant = db.execute('SELECT * FROM research_authorizations WHERE organization_id=? AND campaign_id=? ORDER BY authorization_id DESC LIMIT 1', (organization_id,campaign)).fetchone()
-    if not grant or grant['source_permission'] != 'approved' or (result and result['source_permission'] == 'denied'):
+    permission = result['source_permission'] if result else 'unresolved'
+    # Historical explicit organization denials remain holds. Positive grants are no
+    # longer required; a current historical source review can still establish reuse.
+    if grant and grant['source_permission'] == 'denied':
         blockers.append('source_permission')
-    if not grant or not grant['external_authorized']:
+    if grant and not grant['external_authorized']:
         blockers.append('operator_authorization')
-    if grant and settings and json.loads(grant['destinations_json']) != destinations(settings):
+    reviewed = bool(public_input is None and grant and grant['source_permission'] == 'approved'
+        and grant['input_fingerprint'] == input_fingerprint(db,organization_id))
+    if public_input is not None:
+        prepare_input(db, organization_id, public_input)
+        permission = 'independently_sourced_public'
+    elif permission != 'approved' and not (reviewed and permission != 'denied'):
+        blockers.append('source_permission')
+    if destinations(settings or ResearchSettings()) != STANDING_DESTINATIONS:
         blockers.append('destination_authorization')
-    if grant and grant['input_fingerprint'] != input_fingerprint(db,organization_id):
-        blockers.append('authorization_stale')
     return dict(allowed=not blockers, blockers=blockers, technical_eligibility=result['eligibility'] if result else 'not_enrolled',
-        source_permission=grant['source_permission'] if grant else 'unresolved',
-        operator_authorized=bool(grant and grant['external_authorized']),
+        source_permission=permission, operator_authorized=not bool(grant and not grant['external_authorized']),
+        policy='public-organizational-research-1',
         authorization_id=grant['authorization_id'] if grant else None)
 
 
@@ -129,13 +154,13 @@ def recover(db, run_id):
         raise ValueError('run is not running')
 
 
-def execute(db, organization_id, campaign, settings, *, force=False, backend=None):
+def execute(db, organization_id, campaign, settings, *, force=False, backend=None, public_input=None):
     settings.validate()
     if settings.prompt_version == 'organization-research-3' and settings.research_as_of is None:
         settings = replace(settings, research_as_of=datetime.now(timezone.utc).date().isoformat())
     if db.in_transaction:
         raise ValueError('commit local changes before research')
-    gate = check_authorization(db,organization_id,campaign,settings)
+    gate = check_authorization(db,organization_id,campaign,settings,public_input)
     if not gate['allowed']:
         return dict(status='blocked', **gate)
     previous = history(db,organization_id)
@@ -143,10 +168,13 @@ def execute(db, organization_id, campaign, settings, *, force=False, backend=Non
         return dict(status='blocked',blockers=['running_request_requires_explicit_recovery'])
     if previous and not force:
         return dict(status='skipped',run_id=previous[0]['run_id'],reason='existing_history_use_force_after_review')
-    prepared = prepare_input(db,organization_id)
+    prepared = prepare_input(db,organization_id,public_input)
     if len(encoded(prepared).encode()) > settings.max_input_bytes:
         raise ValueError('research input too large')
     configuration = settings.configuration()
+    configuration['authorization_policy'] = gate['policy']
+    if public_input is not None:
+        configuration['public_input_provenance'] = public_input
     start = time.monotonic()
     # Commit request intent before network; no SQLite write lock spans an API call.
     with db:
@@ -155,14 +183,14 @@ def execute(db, organization_id, campaign, settings, *, force=False, backend=Non
              configuration_json,configuration_fingerprint,input_fingerprint,started_at,status,reserved_cost)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,'running',?)''',
             (organization_id,campaign,gate['authorization_id'],settings.backend,settings.model,settings.prompt_version,SCHEMA_VERSION,
-             encoded(configuration),fingerprint(configuration),input_fingerprint(db,organization_id),now(),settings.request_budget))
+             encoded(configuration),fingerprint(configuration),fingerprint(public_input) if public_input is not None else input_fingerprint(db,organization_id),now(),settings.request_budget))
         run_id = cursor.lastrowid
     metrics, dossier, evidence, citations, warnings, error = {}, None, [], [], [], None
     diagnostic = None
     from .research_diagnostics import artifact, issue
     try:
         # Recheck after committing intent, immediately before leaving the machine.
-        if not check_authorization(db,organization_id,campaign,settings)['allowed']:
+        if not check_authorization(db,organization_id,campaign,settings,public_input)['allowed']:
             raise ResearchError('authorization_changed')
         result = (backend or backend_for(settings.backend)).research(prepared,settings)
         metrics = result.metrics
@@ -176,6 +204,9 @@ def execute(db, organization_id, campaign, settings, *, force=False, backend=Non
             db.execute('UPDATE research_runs SET diagnostics_json=?,metrics_json=?,citations_json=? WHERE run_id=?',
                 (encoded(diagnostic),encoded(metrics),encoded(citations),run_id))
         dossier, evidence, warnings = validate_dossier(copy.deepcopy(result.dossier),citations,now())
+        if any(research_source_restricted(e['url']) for e in evidence + citations):
+            dossier, evidence = None, []
+            raise ResearchError('restricted_research_source', metrics=metrics, diagnostics=diagnostic)
         status = 'incomplete' if any(w.startswith('identity_') or w == 'no_evidence' for w in warnings) else 'completed'
         for diagnostic_error in identity_diagnostics(dossier, prepared):
             if diagnostic_error['code'] in ('identity_name_differs', 'identity_domain_differs'):
@@ -211,41 +242,36 @@ def execute(db, organization_id, campaign, settings, *, force=False, backend=Non
     return dict(status=status,run_id=run_id,metrics=metrics,warnings=warnings)
 
 
-def run_batch(db, campaign, settings, *, organization_id=None, limit=1, force=False, preview=False, backend=None):
+def run_batch(db, campaign, settings, *, organization_id=None, limit=1, force=False, preview=False, backend=None, public_input=None):
     settings.validate()
     if type(limit) is not int or not 1 <= limit <= 10:
         raise ValueError('research batch limit must be 1–10')
+    if public_input is not None and not organization_id:
+        raise ValueError('independent public input requires one organization ID')
     if organization_id:
         ids = [organization_id]
     else:
         results,_ = rank_campaign(db,campaign,current_config(db,campaign),date.today().isoformat())
-        # Narrow to explicit grants before using the existing ranked queue. An authorized
-        # organization below rank 1,000 must remain selectable without expanding the batch.
-        granted = {r[0] for r in db.execute("""SELECT organization_id FROM research_authorizations
-            WHERE authorization_id IN (SELECT max(authorization_id) FROM research_authorizations
-                WHERE campaign_id=? GROUP BY organization_id)
-            AND source_permission='approved' AND external_authorized=1""", (campaign,))}
-        candidates = [item for item in results if item['organization_id'] in granted
-            and _gate(db,item['organization_id'],campaign,item,settings)['allowed']
+        candidates = [item for item in results if _gate(db,item['organization_id'],campaign,item,settings)['allowed']
             and (force or not history(db,item['organization_id']))]
         ids = [item['organization_id'] for item in select_batch(results if preview else candidates,limit=limit)]
     reports, charged = [], 0.0
     for oid in ids:
         if preview:
-            reports.append(dict(organization_id=oid,input=prepare_input(db,oid),authorization=check_authorization(db,oid,campaign,settings),settings=settings.configuration(),
+            reports.append(dict(organization_id=oid,input=prepare_input(db,oid,public_input),authorization=check_authorization(db,oid,campaign,settings,public_input),settings=settings.configuration(),
                 destinations=['OpenRouter',settings.provider,settings.search_engine,settings.fetch_engine],
                 cost_limit_warning='Local reservations cannot cap an in-flight provider charge'))
             continue
         if charged + settings.request_budget > settings.batch_budget + 1e-9:
             reports.append(dict(status='budget_stopped',reserved_spend=charged)); break
-        report = execute(db,oid,campaign,settings,force=force,backend=backend)
+        report = execute(db,oid,campaign,settings,force=force,backend=backend,public_input=public_input)
         reports.append(dict(organization_id=oid,**report))
         if 'metrics' in report:
             actual = report['metrics'].get('actual_cost')
             charged += actual if actual is not None else settings.request_budget
             if actual is None or actual > settings.request_budget or report['status'] != 'completed':
                 break  # Unknown billing, invalid result or exceeded reservation: operator review.
-    return reports or [dict(status='blocked',blockers=['no_authorized_unresearched_candidates'])]
+    return reports or [dict(status='blocked',blockers=['no_permitted_unresearched_candidates'])]
 
 
 def accept_contacts(db, run_id):

@@ -2,7 +2,7 @@
 {% block title %}Research priorities{% endblock %}
 {% block content %}
 <h1>Research priorities</h1>
-<p>Local preview · configuration {{ config_version }} · evaluation {{ evaluation }}. Rankings are commercial hypotheses, not conversion or budget predictions. This list does not authorize external research or outreach. Review source permissions separately. Read-only experiment: economic mode {{ state.get('economics','disabled') }}, ZIP geography {{ state.get('zip_geography','no') }}.</p>
+<p>Local preview · configuration {{ config_version }} · evaluation {{ evaluation }}. Rankings are commercial hypotheses, not conversion or budget predictions. Standing public research policy and dataset restrictions apply. Outreach requires separate human approval. Read-only experiment: economic mode {{ state.get('economics','disabled') }}, ZIP geography {{ state.get('zip_geography','no') }}.</p>
 <form method="get" class="panel">
 <label>Campaign<select name="campaign">{% for value in ('business_paid','nonprofit_paid','nonprofit_pro_bono','subcontracting','warm_referrals') %}<option{% if campaign==value %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
 <label>Evaluation date<input type="date" name="date" value="{{ evaluation }}" required></label>
