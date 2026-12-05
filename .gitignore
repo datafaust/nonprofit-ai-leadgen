@@ -6,6 +6,7 @@
 /backups/
 /backup/
 *.db
+*.continuation-scope.json
 *.db-*
 *.db.*
 *.sqlite

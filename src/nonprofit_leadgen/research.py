@@ -158,13 +158,18 @@ def execute(db, organization_id, campaign, settings, *, force=False, backend=Non
         settings = replace(settings, research_as_of=datetime.now(timezone.utc).date().isoformat())
     if db.in_transaction:
         raise ValueError('commit local changes before research')
+    from .research_continuation import stored_scope
+    declared = stored_scope(db)
+    if declared is not None and (continuation_accounting is None or declared != continuation_accounting['scope']):
+        raise ValueError('bound continuation accounting scope required')
     for prior in db.execute('SELECT configuration_json FROM research_runs'):
         binding = json.loads(prior[0]).get('continuation_accounting')
         if binding is not None and (continuation_accounting is None or binding['scope'] != continuation_accounting['scope']):
             raise ValueError('bound continuation accounting scope required')
     if continuation_accounting is not None:
-        from .research_continuation import accounting_scope, cumulative_spend
+        from .research_continuation import accounting_scope, cumulative_spend, persist_scope
         scope = continuation_accounting['scope']
+        persist_scope(db, scope['mode'], scope['directories'], settings.batch_budget)
         current = accounting_scope(db, scope['mode'], scope['directories'], settings.batch_budget)
         if (force or settings.retries or current != continuation_accounting
                 or cumulative_spend(db, billing_directories=scope['directories']) + settings.request_budget
@@ -290,8 +295,9 @@ def run_batch(db, campaign, settings, *, organization_id=None, limit=1, force=Fa
                 cost_limit_warning='Local reservations cannot cap an in-flight provider charge'))
             continue
         if continue_record_failures:
-            from .research_continuation import cumulative_spend, quarantinable, accounting_scope
+            from .research_continuation import cumulative_spend, quarantinable, accounting_scope, persist_scope
             try:
+                persist_scope(db, accounting_mode, journals, settings.batch_budget)
                 binding = accounting_scope(db, accounting_mode, journals, settings.batch_budget)
                 charged = cumulative_spend(db, billing_directories=journals)
             except (ValueError, TypeError, KeyError, OSError, RecursionError):

@@ -318,7 +318,12 @@ consecutive or three total failures). In this mode `--budget` is cumulative acro
 all research history in the isolated database. Explicit `--accounting-scope research-only`
 or `--accounting-scope shared` is required. Shared scope requires every applicable
 semantic journal via repeated `--billing-directory` options. The scope, ceiling and
-observed journal snapshots bind subsequent invocations; omission or change stops. Unknown costs, unsettled journals and systemic
+observed journal snapshots bind subsequent invocations; omission or change stops.
+Before reconciliation or budget checks, a valid declaration is durably stored in
+`DATABASE.continuation-scope.json` beside the database, including attempts that never
+dispatch. Keep this private local sidecar with that database; it is not a charge
+journal. Invalid declarations create no binding; persistence failures stop execution.
+Unknown costs, unsettled journals and systemic
 failures stop; force and retries are forbidden. Default batches and existing evaluation
 drivers retain their current stops. These options do not authorize resuming the frozen
 cohort. See [the implementation and artifact contract](docs/M3.1d.5.md).

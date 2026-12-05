@@ -1,6 +1,8 @@
 """Fail-closed serial batch isolation; no retry, repair, or reservation release."""
 import json
 import math
+import os
+import stat
 import re
 import copy
 from pathlib import Path
@@ -114,6 +116,97 @@ def semantic_spend(directory, seen, intervals):
     return total
 
 
+def scope_path(db):
+    database = next(row[2] for row in db.execute('PRAGMA database_list') if row[1] == 'main')
+    return Path(str(Path(database).resolve()) + '.continuation-scope.json') if database else None
+
+
+def stored_scope(db):
+    """Read bounded database-bound local state; never follow a sidecar symlink."""
+    path = scope_path(db)
+    if path is None:
+        return None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise ValueError('invalid_accounting_scope_file')
+    with os.fdopen(fd, 'rb') as stream:
+        raw = stream.read(64_001)
+    if len(raw) > 64_000:
+        raise ValueError('oversized_accounting_scope')
+    record = json.loads(raw)
+    if (not isinstance(record, dict) or set(record) != {'version', 'database', 'scope'}
+            or type(record['version']) is not int or record['version'] != 1
+            or record['database'] != str(path).removesuffix('.continuation-scope.json')
+            or not isinstance(record['scope'], dict)):
+        raise ValueError('invalid_stored_accounting_scope')
+    return record['scope']
+
+
+def scope_declaration(db, mode, directories, budget):
+    if mode not in ('research-only', 'shared') or not known_cost(budget) or not 0 < budget <= 20:
+        raise ValueError('explicit valid accounting scope and budget required')
+    if not isinstance(directories, (list, tuple)):
+        raise ValueError('invalid_accounting_journals')
+    paths = sorted(str(Path(p).resolve()) for p in directories)
+    if (len(paths) != len(set(paths)) or (mode == 'shared') != bool(paths)
+            or any(not Path(p).is_dir() for p in paths)):
+        raise ValueError('invalid_accounting_journal_declaration')
+    declaration = dict(mode=mode, directories=paths, budget=budget)
+    prior = stored_scope(db)
+    if prior is not None and prior != declaration:
+        raise ValueError('accounting_scope_changed')
+    for row in db.execute('SELECT configuration_json FROM research_runs'):
+        config = json.loads(row[0])
+        if not isinstance(config, dict):
+            raise ValueError('invalid_research_configuration')
+        prior = config.get('continuation_accounting')
+        if prior is not None and prior['scope'] != declaration:
+            raise ValueError('accounting_scope_changed')
+    return declaration
+
+
+def persist_scope(db, mode, directories, budget):
+    """Durably bind a valid declaration before reading/reconciling journal contents.
+
+    An exclusive, immutable sidecar also survives stops without research intents.
+    Partial writes are deliberately left as fail-closed local state, never reset.
+    """
+    declaration = scope_declaration(db, mode, directories, budget)
+    path = scope_path(db)
+    if path is None or db.in_transaction:
+        raise ValueError('durable_file_database_and_committed_changes_required')
+    record = dict(version=1, database=str(path).removesuffix('.continuation-scope.json'), scope=declaration)
+    raw = json.dumps(record, sort_keys=True, allow_nan=False).encode('utf-8')
+    if len(raw) > 64_000:
+        raise ValueError('oversized_accounting_scope')
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        pass
+    else:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+    if stored_scope(db) != declaration:
+        raise ValueError('accounting_scope_persistence_mismatch')
+    # Also sync existing state: an earlier interrupted sync must not be assumed durable.
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def accounting_scope(db, mode, directories, budget):
     """Explicit immutable declaration, recorded in existing research configuration.
 
@@ -122,12 +215,8 @@ def accounting_scope(db, mode, directories, budget):
     """
     from .verification import load_json
     from .research_identity import digest
-    if mode not in ('research-only', 'shared'):
-        raise ValueError('explicit research-only or shared accounting scope required')
-    paths = sorted(str(Path(p).resolve()) for p in directories)
-    if len(paths) != len(set(paths)) or (mode == 'shared') != bool(paths):
-        raise ValueError('shared scope requires all applicable journals; research-only forbids journals')
-    declaration = dict(mode=mode, directories=paths, budget=budget)
+    declaration = scope_declaration(db, mode, directories, budget)
+    paths = declaration['directories']
     snapshots = {}
     for path in paths:
         directory = Path(path)

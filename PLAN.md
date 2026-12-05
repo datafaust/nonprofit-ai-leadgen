@@ -1,3 +1,23 @@
+## M3.1d.5 scope persistence follow-up — offline implementation
+
+Fix the remaining High review finding for `529188a`: persist a validated declaration
+before pre-dispatch reconciliation/budget exits, including attempts with no research
+intent. Use a private, versioned database-adjacent scope sidecar; no migration,
+dependency, invented run or accounting expansion. Bind the resolved database, mode,
+journal directories and cumulative ceiling; reject unexplained later changes or
+omissions. Invalid declarations establish no scope; persistence failures stop before
+dispatch. Preserve default unbound research, previews and existing accounting controls.
+
+Regression tests use actual verifier-generated journals with fake transport for $0.01
+settled spending and pending reservations, including connection/process reopening,
+malformed journals, invalid declarations, persistence failures and local file safety.
+243 focused and 822 full offline tests pass; all 24 independent review checks pass.
+937 data/report hashes unchanged; user edits preserved. Details are recorded in
+[the existing report](docs/M3.1d.5.md#pre-dispatch-scope-persistence-follow-up).
+No paid inference, acquisition, actual adjudication, cohort continuation, operational
+writes or deployment. Commit/push scoped changes; PR #7 stays open/unmerged and
+unrelated edits remain preserved.
+
 ## M3.1d.5 review remediation — offline implementation
 
 Remediate the six accounting/identity finding categories for `9a56c45`: explicit
