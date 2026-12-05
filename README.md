@@ -353,10 +353,21 @@ Receipts record requested/final URLs, HTTP status/type, declared content length,
 observed body bytes, applicable cap, failure reason and acquisition time. Byte counts
 exclude headers and robots requests and describe the last attempted page response;
 unknown page metadata is null when policy prevents retrieval. On overflow the byte
-count is a lower bound on the full body. Retained evidence remains limited to 60
-blocks of 2,000 characters per document, with truncation flagged for human review;
+count is a lower bound on the full body. Retained evidence is bounded to 240 separate blocks of at most 2,000 characters,
+with the original 120,000-character total budget per document. Navigation links and
+repeated text are removed; whole-page claim relevance selects blocks when the bounds
+are exceeded. Source order, content fingerprints and selected block indices are
+retained. Any omitted substantive blocks are flagged for human review;
 raw HTML is discarded. Acquisition success does not establish factual support.
-See [the 2 MiB evaluation](docs/M3.1d.2a.md) for outcomes and remaining limits.
+Local inference still sees at most 12 blocks / 6,500 source characters per claim.
+Identity, relevant decision-makers, contact channels and operational/technology facts
+precede generic background. Absent named leaders and contact-association holds are
+explicit evidence gaps. Malformed JSON, schema errors and invalid citations quarantine
+only that claim, without retry. Transport/runtime unavailability, resource bounds and
+suspicious source instructions stop subsequent inference. Diagnostics retain controlled
+stage/code/path or JSON offsets, bounded rejected model output and its hash; no HTTP
+bodies or exception strings are logged. Original receipts are never rewritten.
+See [the extraction and isolation evaluation](docs/M3.1d.2b.md) for results and limits.
 
 Independent public inputs are a small local JSON document, supplied with `research
 --id ORGANIZATION_ID --public-input PATH`. Only `fields` go to the provider; provenance

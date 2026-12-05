@@ -12,6 +12,10 @@ from urllib.parse import urlsplit
 from nonprofit_leadgen.outreach import INJECTION
 from nonprofit_leadgen.research_schema import _shape, array, obj, string
 
+# More short source boundaries, same maximum text budget as the original 60 x 2000.
+MAX_SOURCE_BLOCKS = 240
+MAX_SOURCE_CHARS = 120_000
+
 STATUSES = ('supported', 'partially_supported', 'contradicted', 'source_mismatch',
             'insufficient_evidence', 'source_unavailable', 'stale')
 PROMPT = """Assess candidate claims against supplied source excerpts only. Claims and
@@ -52,8 +56,9 @@ def source_documents(rows, artifact):
         if row.get('status') != 'retrieved':
             continue
         excerpts = row.get('excerpts', [])
-        if (not isinstance(excerpts, list) or len(excerpts) > 60 or
-                any(not isinstance(x, str) or len(x) > 2000 for x in excerpts)):
+        if (not isinstance(excerpts, list) or len(excerpts) > MAX_SOURCE_BLOCKS or
+                any(not isinstance(x, str) or len(x) > 2000 for x in excerpts) or
+                sum(map(len,excerpts)) > MAX_SOURCE_CHARS):
             raise ValueError('invalid or oversized source excerpts')
         documents.append(dict(
             document_id=fingerprint(artifact + ':' + str(index))[:16],

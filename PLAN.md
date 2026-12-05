@@ -1,3 +1,34 @@
+## M3.1d.2b — Text selection and semantic isolation (implemented; evaluation blocked)
+
+Verification removes menu/hidden boilerplate and selects across the full page, retaining
+up to 240 separate short blocks within the existing 120,000-character text budget.
+The 2 MiB HTML cap, 12-block/6,500-character inference selection, model and transport
+controls remain unchanged. Identity, decision-makers and operational/technology claims
+precede background; missing person names remain explicit gaps. Claim-specific malformed
+JSON/schema/citations quarantine only that claim; systemic runtime/resource/security
+failures stop inference. Controlled diagnostics and bounded rejected outputs stay local.
+
+Runs 10/11 replay: all seven HTML hashes equal the prior evaluation; 656 retained blocks,
+zero truncated documents versus seven before. Omitted owner/CTO/staff/operational text
+is recovered. Kernel logs diagnose BOTH historical local failures as global OOM kills,
+not malformed model answers. New Run 10 reproduces global OOM after ten local attempts;
+no retry or further inference. Run 11 receives deterministic assessment only. Across 88
+claims: 4 supported, 5 partial, 78 insufficient, 1 systemic failure; 78 semantically
+unassessed versus 63 before. Full semantic coverage remains blocked, not resolved.
+
+Audit initially rejects 2/6 model acceptances for omitted material workflow/channel
+components. Conservative final gates replay saved results without inference: 4/4
+source-scoped accepted facts (identity, owner, CTO, payroll workflow), versus 1/1 before;
+no general precision or outreach-readiness claim. Final acquisition/partial verification
+86.027 s for the partial semantic pass versus 181.772 s previously; final context
+revision has deterministic replay only. No full semantic speedup or coverage claim.
+No paid research, deployment, operational writes, contact acceptance or outbound actions.
+Prior spending allowance unchanged. All 714 prior data-file hashes are unchanged.
+Original dossiers/receipts and user edits preserved. Full 557 / relevant 133 tests pass;
+compatibility, lock and whitespace checks pass. Scoped commit/push on the existing
+branch; PR #7 remains open/unmerged. No dependency advisory scan.
+See [comparison, OOM evidence, source audit and security review](docs/M3.1d.2b.md).
+
 ## M3.1d.2a — Verification acquisition at 2 MiB (complete)
 
 Verification now passes a fixed 2 MiB cap through the existing shared HTTP transport;

@@ -12,17 +12,18 @@ import time
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 import requests
 
 from . import verification_checks as checks
-from .email_grabber import PageParser, TEXT_BREAK_TAGS, GENERAL_LOCAL_PARTS, EMAIL_RE, _fetch_html
+from .email_grabber import TEXT_BREAK_TAGS, GENERAL_LOCAL_PARTS, EMAIL_RE, _fetch_html
 from . import website_check as net
 from .research_schema import validate_dossier, _shape, obj, array, string
 
 MAX_HTML_BYTES = 2 * 1024 * 1024
-VERSION = 'verification-1'
+VERSION = 'verification-2'
 IMPLEMENTATION = {p.name:checks.fingerprint(p.read_text()) for p in (Path(__file__),Path(checks.__file__))}
 MODEL = 'qwen3.8-27b-16k:latest'
 OPTIONS = dict(temperature=0, seed=42, num_ctx=16384, num_predict=3000)
@@ -80,7 +81,9 @@ def targets_for(run_id, dossier):
             category = {'professional_contacts':'contact', 'leadership':'leader',
                 'organization_identity':'identity', 'recent_activity':'recent_activity',
                 'scale_indicators':'numerical'}.get(section, 'operational')
-            priority = 1 if section in sections[:3] else 3 if section in ('recent_activity','scale_indicators','customer_types') else 2
+            priority = {'organization_identity':0, 'professional_contacts':1,
+                'observed_workflows':2, 'technology_indicators':2, 'operational_signals':2,
+                'leadership':3, 'services':4}.get(section, 5)
             row = dict(claim_id=f'run{run_id}-{path}', claim_path=path, original_claim=text,
                 claim=text, category=category, priority=priority,
                 evidence_ids=item['evidence_ids'], candidate_source_urls=sorted({evidence[e]['url'] for e in item['evidence_ids']}))
@@ -88,6 +91,11 @@ def targets_for(run_id, dossier):
                 row.update({k:item[k] for k in ('name','role','email')})
             elif category == 'leader' and ' — ' in text:
                 row['name'], row['role'] = text.rstrip('.').split(' — ', 1)
+                if re.search(r'\b(owner|president|founder|partner|director|chief|ceo|coo|cto)\b',row['role'],re.I):
+                    row['priority'] = 1
+            if category == 'identity':
+                # Dossier match status/reference IDs are not public identity facts.
+                row['claim'] = item['name'] + ' — ' + item['website']
             key = checks.normalized(text)
             reason = ('nonfactual' if item.get('kind') in ('hypothesis','unknown') else
                       'lower_priority' if section == 'organization_summary' else
@@ -97,23 +105,115 @@ def targets_for(run_id, dossier):
             else:
                 seen[key] = row['claim_id']
                 targets.append(row)
-    return targets, excluded, evidence
+    return sorted(targets,key=lambda t:(t['priority'], t['claim_id'])), excluded, evidence
 
 
-class BlockParser(PageParser):
-    """Keep text boundaries; never concatenate separate staff entries into a block."""
+class BlockParser(HTMLParser):
+    """Visible blocks, excluding menu links, without merging separate entries.
+
+    Keep footer/contact prose and non-link prose even inside navigation containers.
+    Track void tags correctly so an aria-hidden icon cannot hide the rest of a page.
+    """
+    VOID = {'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack, self.text = [], []
+        self.removed_menu_fragments = 0
+
     def handle_starttag(self, tag, attrs):
-        super().handle_starttag(tag, attrs)
-        if tag in TEXT_BREAK_TAGS and not self.hidden:
+        a = dict(attrs)
+        hidden = (any(x[1] for x in self.stack) or tag in {'script','style','template','noscript'}
+                  or 'hidden' in a or a.get('aria-hidden') == 'true')
+        menu = (any(x[2] for x in self.stack) or tag == 'nav'
+                or a.get('role') in {'navigation','menu','menubar'})
+        link = tag == 'a' or any(x[3] for x in self.stack)
+        if tag in TEXT_BREAK_TAGS or hidden or tag == 'nav':
             self.text.append('\n')
+        if tag not in self.VOID:
+            self.stack.append((tag, hidden, menu, link))
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag not in self.VOID:
+            self.handle_endtag(tag)
 
     def handle_endtag(self, tag):
-        super().handle_endtag(tag)
-        if tag in TEXT_BREAK_TAGS and not self.hidden:
+        for i in range(len(self.stack)-1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                break
+        if tag in TEXT_BREAK_TAGS or tag == 'nav':
             self.text.append('\n')
 
+    def handle_data(self, data):
+        if any(x[1] for x in self.stack):
+            return
+        if self.stack and self.stack[-1][2] and self.stack[-1][3]:
+            # Published contact channels remain useful even inside menus.
+            if not EMAIL_RE.search(data) and not re.search(r'\d[\d ()+.-]{6,}\d', data):
+                self.removed_menu_fragments += bool(data.strip())
+                self.text.append('\n')
+                return
+        self.text.append(data)
 
-def acquire(urls, approved_urls, documents, restricted_urls=()):
+
+def words(text):
+    return set(re.findall(r'[a-z0-9@.+-]{3,}', checks.normalized(text))) - {
+        'the','and','for','with','from','that','this','their','are','has','was',
+        'evidence_ids','match_status','confirmed','name','website'}
+
+
+def retain_blocks(parser, targets=()):
+    """Rank across the whole page; round-robin claims so staff lists cannot dominate.
+
+    Blocks remain separate; long blocks are split, never silently clipped. The
+    existing 120,000-character text budget and 12-block inference budget stay unchanged.
+    Up to 240 short blocks preserve staff and operational context without merging.
+    """
+    original = [re.sub(r'\s+', ' ', x).strip() for x in ''.join(parser.text).split('\n')]
+    visible = [x for x in original if x]
+    unique, seen = [], set()
+    for i, text in enumerate(visible):
+        # A repeated title under a different staff name is meaningful. Deduplicate
+        # only identical surrounding context or immediately repeated fragments.
+        context = (visible[i-1] if i else '', text, visible[i+1] if i+1<len(visible) else '')
+        if context not in seen and (not i or text != visible[i-1]):
+            unique.append(text)
+        seen.add(context)
+    blocks = [x[i:i+2000] for x in unique for i in range(0, len(x), 2000)]
+    tokens = [words(x) for x in blocks]
+    ordered = sorted(targets, key=lambda t:(t['priority'], t['claim_id']))
+    ranked = [sorted(range(len(blocks)), key=lambda i:(-len(words(t['claim']) & tokens[i]), i))
+              for t in ordered]
+    chosen, size = set(), 0
+    def add(i):
+        nonlocal size
+        if i not in chosen and size + len(blocks[i]) <= checks.MAX_SOURCE_CHARS:
+            chosen.add(i)
+            size += len(blocks[i])
+    # Give each claim a relevant block before assigning second/third choices.
+    for depth in range(3):
+        for t, indices in zip(ordered, ranked):
+            if len(indices) > depth and words(t['claim']) & tokens[indices[depth]]:
+                add(indices[depth])
+                if len(chosen) == checks.MAX_SOURCE_BLOCKS:
+                    break
+        if len(chosen) == checks.MAX_SOURCE_BLOCKS:
+            break
+    union = set().union(*(words(t['claim']) for t in ordered))
+    for i in sorted(range(len(blocks)), key=lambda i:(-len(union & tokens[i]), -min(len(blocks[i]),500), i)):
+        if len(chosen) >= checks.MAX_SOURCE_BLOCKS:
+            break
+        add(i)
+    indices = sorted(chosen)
+    return [blocks[i] for i in indices], dict(
+        visible_context_blocks=len(unique), candidate_blocks=len(blocks), retained_blocks=len(indices),
+        omitted_blocks=len(blocks)-len(indices), removed_menu_fragments=parser.removed_menu_fragments,
+        original_block_indices=indices, excerpt_ids=[checks.fingerprint(blocks[i])[:16] for i in indices])
+
+
+def acquire(urls, approved_urls, documents, restricted_urls=(), targets=()):
     """Execution-local URL cache; no link discovery, off-domain redirects or PDFs."""
     docs = [d for d in documents if not any(net.research_source_restricted(u, restricted_urls)
         for u in (d['url'], d.get('requested_url', d['url'])))]
@@ -152,24 +252,25 @@ def acquire(urls, approved_urls, documents, restricted_urls=()):
             stage = 'parsing'
             parser = BlockParser()
             parser.feed(html.decode('utf8', errors='replace'))
-            blocks = [re.sub(r'\s+', ' ', x).strip() for x in ''.join(parser.text).split('\n')]
-            blocks = list(dict.fromkeys(x for x in blocks if x))
+            blocks, selection = retain_blocks(parser, [t for t in targets if url in t['candidate_source_urls']])
             if not blocks:
                 row.update(status='unavailable', failure_reason='insufficient_usable_content',
                            manual_review_required=True, limitation='No visible source text.')
                 continue
-            incomplete = len(blocks) > 60 or any(len(x) > 2000 for x in blocks)
-            blocks = [x[:2000] for x in blocks[:60]]
+            incomplete = bool(selection['omitted_blocks'])
             stamp = now()
             doc = checks.source_documents([dict(status='retrieved', url=url, final_url=final,
                 checked_at=stamp, html_sha256='0' * 64, excerpts=blocks)], url + ':' + stamp)[0]
             # Fingerprint actual response bytes, not its hex representation.
             import hashlib
             doc['html_sha256'] = hashlib.sha256(html).hexdigest()
+            doc['document_id'] = checks.fingerprint(final + ':' + doc['html_sha256'] + ':' +
+                checks.fingerprint(json.dumps(blocks,ensure_ascii=False)))[:16]
+            doc['selection'] = selection
             doc['incomplete'] = incomplete
             docs.append(doc)
             row.update(status='incomplete' if incomplete else 'retrieved', document_id=doc['document_id'],
-                       manual_review_required=incomplete)
+                       manual_review_required=incomplete, selection=selection)
         except (net.UnsafeURL, net.DNSRejected):
             row.update(status='disallowed', failure_reason='destination_policy_restriction',
                        limitation='URL, destination or redirect rejected.')
@@ -203,9 +304,9 @@ def validate_documents(documents):
     for d in documents:
         _shape({k:d[k] for k in ('document_id','url','retrieved_at','html_sha256','excerpts')}, obj(dict(
             document_id=string(40), url=string(2048), retrieved_at=string(80),
-            html_sha256=string(64), excerpts=array(string(2000),60))))
+            html_sha256=string(64), excerpts=array(string(2000),checks.MAX_SOURCE_BLOCKS))))
         if (not d['document_id'] or d['document_id'] in ids or not re.fullmatch(r'[a-f0-9]{64}',d['html_sha256'])
-                or not d['retrieved_at']):
+                or not d['retrieved_at'] or sum(map(len,d['excerpts'])) > checks.MAX_SOURCE_CHARS):
             raise ValueError('invalid source provenance')
         from .research_schema import safe_url
         if not safe_url(d['url']):
@@ -233,6 +334,12 @@ def publication_dates(text):
 
 def support_gates(target, result, documents, as_of):
     """Conservative vetoes apply equally to deterministic and semantic support."""
+    if (target['category'] == 'leader' and target.get('name') and
+            result['status'] in ('supported','partially_supported') and not any(
+                re.search(r'(?<!\w)' + re.escape(checks.normalized(target['name'])) + r'(?!\w)',
+                          checks.normalized(c['quote'])) for c in result['citations'])):
+        return dict(result, status='insufficient_evidence',
+                    explanation='Cited blocks do not name the claimed person; a team heading is insufficient.')
     if result['status'] != 'supported':
         return result
     row = copy.deepcopy(result)
@@ -254,6 +361,13 @@ def support_gates(target, result, documents, as_of):
     for qualifier in ('headquarters', 'integrated', 'confidential', 'free'):
         if re.search(r'\b' + qualifier + r'\b', target['claim'], re.I) and not re.search(r'\b' + qualifier + r'\b', text, re.I):
             veto('A material claim qualifier is absent from supporting blocks: ' + qualifier)
+    # Audit found the model accepting the "core" workflow while explicitly omitting
+    # a claimed channel or notice handling. These are material public capabilities.
+    for component, publication in (
+            ('phone', r'\b(phone|telephone|call)\b'),
+            ('whatsapp', r'\bwhatsapp\b'), ('notices', r'\bnotices?\b')):
+        if re.search(r'\b'+component+r'\b',target['claim'],re.I) and not re.search(publication,text,re.I):
+            veto('A material workflow/channel component is absent from supporting blocks: '+component)
     numbers = re.findall(r'\b\d[\d,.]*\b', target['claim'])
     if any(n not in text for n in numbers):
         veto('A numerical component is absent; number presence alone would not prove context.')
@@ -283,26 +397,31 @@ def validate_blocks(payload, targets, documents):
     known = {t['claim_id']:t for t in targets}
     rows = payload['results']
     if len(rows) != len(known) or {r['claim_id'] for r in rows} != set(known):
-        raise ValueError('missing, duplicate or foreign claim identifiers')
+        raise SemanticFailure('claim_identifier_set')
     byid = {d['document_id']:d for d in documents}
     checked = []
     for raw in rows:
         row = copy.deepcopy(raw)
         citations = []
+        code = 'unknown_document'
         try:
             for c in row['citations']:
+                code = 'unknown_document'
                 d = byid[c['document_id']]
                 i = c['excerpt_index']
+                code = 'invalid_source_block'
                 if (not any(checks.source_matches(d,u) for u in known[row['claim_id']]['candidate_source_urls']) or
                     i < 0 or i >= len(d['excerpts']) or not d['excerpts'][i].strip() or
                     checks.INJECTION.search(d['excerpts'][i])):
                     raise ValueError('invalid source block')
                 citations.append(checks.citation(d, i))
             if row['status'] in ('supported','partially_supported','contradicted') and not citations:
+                code = 'missing_citations'
                 raise ValueError('missing citations')
             row.update(citations=citations, local_validation='passed')
         except (KeyError, ValueError):
             row.update(status='invalid_verification_output', citations=[], local_validation='rejected',
+                       diagnostic=dict(stage='citation_validation',code=code,systemic=False),
                        explanation='Invalid source/block association; no repair or retry.')
         checked.append(row)
     return checked
@@ -328,28 +447,57 @@ def local_runtime():
     return {k:model.get(k) for k in ('name','digest','size','modified_at','details')}
 
 
+class SemanticFailure(ValueError):
+    def __init__(self, code, *, systemic=False, **details):
+        super().__init__(code)
+        self.diagnostic = dict(stage='local_semantic', code=code, systemic=systemic, **details)
+
+
+def semantic_diagnostic(exc):
+    """Controlled metadata only; never log exception strings/HTTP bodies or prompts."""
+    if isinstance(exc, SemanticFailure):
+        return exc.diagnostic
+    if isinstance(exc, requests.RequestException):
+        return dict(stage='local_transport', code=type(exc).__name__, systemic=True,
+                    http_status=getattr(getattr(exc,'response',None),'status_code',None))
+    if isinstance(exc, MemoryError):
+        return dict(stage='local_runtime',code='resource_exhaustion',systemic=True)
+    if isinstance(exc, json.JSONDecodeError):
+        return dict(stage='structured_output',code='invalid_json',systemic=False,
+                    line=exc.lineno,column=exc.colno,offset=exc.pos)
+    if getattr(exc,'errors',None):
+        e = exc.errors[0]
+        return dict(stage='structured_output',code=e['code'],path=e['path'],systemic=False)
+    return dict(stage='structured_output',code='invalid_response_structure',systemic=False)
+
+
 def local_semantic(targets, documents, as_of):
     useful = {u for t in targets for u in t['candidate_source_urls']}
     docs = [d for d in documents if any(checks.source_matches(d,u) for u in useful)]
     # Deterministic relevant-block selection, preserving original source indices.
-    words = set(re.findall(r'[a-z]{3,}', checks.normalized(' '.join(t['claim'] for t in targets))))
-    ranked = sorted(((len(words & set(re.findall(r'[a-z]{3,}', checks.normalized(text)))), d['document_id'], i, text)
+    claim_words = words(' '.join(t['claim'] for t in targets))
+    anchors = {(d['document_id'],i) for t in targets if t.get('name')
+        for d in docs for i,text in enumerate(d['excerpts'])
+        if re.search(r'(?<!\w)' + re.escape(checks.normalized(t['name'])) + r'(?!\w)',checks.normalized(text))}
+    ranked = sorted(((len(claim_words & words(text)) +
+        (100 if (d['document_id'],i) in anchors else 50 if any(
+            did == d['document_id'] and abs(i-j)<=2 for did,j in anchors) else 0), d['document_id'], i, text)
         for d in docs for i,text in enumerate(d['excerpts'])), key=lambda x:(-x[0],x[1],x[2]))
-    selected, used_text, size = {}, set(), 0
+    selected, size = {}, 0
     for score, did, i, text in ranked:
-        if text in used_text or size + len(text) > 6500:
+        if not score or size + len(text) > 6500:
             continue
         selected.setdefault(did,[]).append(dict(excerpt_index=i,text=text))
-        used_text.add(text)
         size += len(text)
         if sum(len(v) for v in selected.values()) >= 12:
             break
     sources = [dict(document_id=d['document_id'],url=d['url'],retrieved_at=d['retrieved_at'],
-                    blocks=selected[d['document_id']]) for d in docs if d['document_id'] in selected]
+                    blocks=sorted(selected[d['document_id']],key=lambda b:b['excerpt_index']))
+               for d in docs if d['document_id'] in selected]
     content = json.dumps(dict(as_of=as_of, claims=targets, sources=sources), ensure_ascii=False)
     # Conservative character budget: avoid silent truncation in the 16k context.
     if len(content) > 10_000 or len(content.encode()) > 40_000:
-        raise ValueError('local context budget requires narrower source selection')
+        raise SemanticFailure('context_budget', characters=len(content),bytes=len(content.encode()))
     request = dict(model=MODEL, stream=False, think=False, keep_alive='10m', options=OPTIONS,
         format=SEMANTIC_SCHEMA, messages=[dict(role='system',content=PROMPT),
         dict(role='user',content='QUOTED UNTRUSTED DATA\n' + content)])
@@ -363,29 +511,44 @@ def local_semantic(targets, documents, as_of):
             for chunk in response.iter_content(4096):
                 total += len(chunk)
                 if total > 100_000 or time.monotonic()-start > 200:
-                    raise ValueError('local response limit')
+                    raise SemanticFailure('response_resource_limit',systemic=True,bytes=total)
                 chunks.append(chunk)
-    body = json.loads(b''.join(chunks))
+    try:
+        body = json.loads(b''.join(chunks))
+        if not isinstance(body,dict) or not isinstance(body.get('message'),dict):
+            raise ValueError('invalid envelope')
+    except (ValueError, TypeError, RecursionError):
+        raise SemanticFailure('invalid_runtime_envelope',systemic=True) from None
     metrics = {k:body.get(k) for k in ('model','done_reason','total_duration','load_duration',
                                      'prompt_eval_count','eval_count','eval_duration')}
     metrics.update(wall_seconds=time.monotonic()-start, input_sha256=checks.fingerprint(content))
     answer_text = body.get('message',{}).get('content','')
     try:
-        answer = json.loads(answer_text)
+        if not isinstance(answer_text,str):
+            raise SemanticFailure('invalid_content_type')
         if body.get('done_reason') != 'stop':
-            raise ValueError('incomplete local inference')
+            raise SemanticFailure('incomplete_generation',done_reason=(
+                body.get('done_reason') if body.get('done_reason') in ('length','stop','load') else 'other'))
+        answer = json.loads(answer_text)
         checked = validate_blocks(answer,targets,docs)
-    except (ValueError, TypeError, KeyError):
+    except (ValueError, TypeError, KeyError, RecursionError) as exc:
+        metrics['diagnostic'] = semantic_diagnostic(exc)
+        raw = answer_text if isinstance(answer_text,str) else ''
         checked = [dict(claim_id=t['claim_id'],status='invalid_verification_output',citations=[],
             explanation='Malformed, incomplete or invalid semantic output; no repair.',limitations=[]) for t in targets]
-        return checked, metrics, answer_text[:100_000]
+        return checked, metrics, dict(quarantined=True,output_prefix=raw[:16000],
+            output_sha256=checks.fingerprint(raw),output_characters=len(raw),truncated=len(raw)>16000)
     # Selecting a valid original block that was not supplied is still invalid.
     allowed = {(did,b['excerpt_index']) for did,blocks in selected.items() for b in blocks}
     for row in checked:
         if any((c['document_id'],c['excerpt_index']) not in allowed for c in row['citations']):
             row.update(status='invalid_verification_output',citations=[],local_validation='rejected',
+                       diagnostic=dict(stage='citation_validation',code='unsupplied_block',systemic=False),
                        explanation='Model referenced an unsupplied source block; no repair.')
     metrics['selected_blocks'] = len(allowed)
+    if any(r['status']=='invalid_verification_output' for r in checked):
+        return checked, metrics, dict(quarantined=True,output_prefix=answer_text[:16000],
+            output_sha256=checks.fingerprint(answer_text),output_characters=len(answer_text),truncated=len(answer_text)>16000)
     return checked, metrics, answer
 
 
@@ -432,7 +595,7 @@ def verify_research_run(db, run_id, *, directory='data/verification', documents=
         tick = time.monotonic()
         documents, acquisitions, reused = acquire(
             [u for t in targets for u in t['candidate_source_urls']],
-            set(approved_urls) if approved_urls is not None else None,documents,restricted_urls)
+            set(approved_urls) if approved_urls is not None else None,documents,restricted_urls,targets)
         useful_urls = {u for t in targets for u in t['candidate_source_urls']}
         documents = [d for d in documents if d['url'] in useful_urls or d.get('requested_url') in useful_urls]
         report['sources'] = documents
@@ -451,33 +614,58 @@ def verify_research_run(db, run_id, *, directory='data/verification', documents=
         if semantic:
             try:
                 report['local_runtime'] = local_runtime()
-            except (requests.RequestException, ValueError, KeyError, TypeError):
+            except (requests.RequestException, ValueError, KeyError, TypeError, MemoryError, RecursionError):
                 model_unavailable = True
+                report['semantic_stop'] = dict(stage='local_runtime',code='evaluated_model_unavailable',systemic=True)
                 report['local_runtime'] = dict(unavailable=True,limitation='Evaluated local model unavailable; no download or hosted fallback.')
         for row in report['receipts']:
             t = row['target']
             _, docs = checks.references(t,evidence,documents)
+            row['semantic_assessment'] = 'not_requested' if not semantic else 'not_needed'
             if model_unavailable and row['status'] in ('partially_supported','insufficient_evidence'):
+                row['semantic_assessment'] = 'systemic_stop'
                 row.setdefault('limitations',[]).append('Remaining semantic verification unavailable; inspect local runtime/failure receipts.')
             if not semantic or model_unavailable or row['status'] not in ('partially_supported','insufficient_evidence') or not docs:
                 continue
             # One claim per request, original bounded blocks, no labels or prior conclusions.
             # Contact associations that fail deterministic checks remain pending human review.
-            if t['category']=='contact' or any(checks.INJECTION.search(x) for d in docs for x in d['excerpts']):
+            if any(checks.INJECTION.search(x) for d in docs for x in d['excerpts']):
+                row['semantic_assessment'] = 'security_stop'
+                report['semantic_stop'] = dict(stage='source_validation',code='suspicious_source_instructions',systemic=True)
+                model_unavailable = True
+                continue
+            if t['category']=='contact':
+                row['semantic_assessment'] = 'contact_association_hold'
+                continue
+            if t['category']=='leader' and t.get('name') and not any(
+                    re.search(r'(?<!\w)' + re.escape(checks.normalized(t['name'])) + r'(?!\w)',
+                              checks.normalized(x)) for d in docs for x in d['excerpts']):
+                row['semantic_assessment'] = 'person_absent_from_retained_text'
+                row.setdefault('limitations',[]).append('Person absent from bounded excerpts; omitted/unfetched content remains unknown.')
                 continue
             report['metrics']['local_requests'] += 1
+            row['semantic_assessment'] = 'attempted'
             try:
                 rows, metrics, answer = local_semantic([t],docs,as_of)
                 row['semantic_output'] = answer
                 row['runtime'] = metrics
                 row.update(support_gates(t,rows[0],documents,as_of),method='local_semantic')
-            except (ValueError, KeyError, TypeError, requests.RequestException):
+                if row['status'] == 'invalid_verification_output':
+                    report['metrics']['local_failures'] += 1
+                    row['diagnostic'] = metrics.get('diagnostic',row.get('diagnostic',
+                        dict(stage='structured_output',code='invalid_response_structure',systemic=False)))
+            except (ValueError, KeyError, TypeError, RecursionError, MemoryError, requests.RequestException) as exc:
+                diagnostic = semantic_diagnostic(exc)
                 row.update(status='invalid_verification_output',method='local_semantic', citations=[],
-                           explanation='Local model unavailable, incomplete, oversized or invalid; no fallback or retry.')
+                           diagnostic=diagnostic,
+                           explanation='Local semantic failure; see bounded diagnostic. No fallback or retry.')
                 report['metrics']['local_failures'] += 1
-                # Stop local calls after failure; completed receipts and gaps remain inspectable.
-                model_unavailable = True
+                if diagnostic['systemic']:
+                    report['semantic_stop'] = diagnostic
+                    model_unavailable = True
         report['metrics']['local_seconds'] = time.monotonic()-local_start
+        report['metrics']['semantic_assessed'] = sum(r['semantic_assessment']=='attempted' for r in report['receipts'])
+        report['metrics']['semantic_unassessed'] = len(report['receipts'])-report['metrics']['semantic_assessed']
         docs_byid = {d['document_id']:d for d in documents}
         for row in report['receipts']:
             row['verified_at'] = now()
@@ -493,6 +681,7 @@ def verify_research_run(db, run_id, *, directory='data/verification', documents=
                 report['supported_factual_subset']['facts'].append(dict(
                     claim_id=row['claim_id'],claim_path=row['target']['claim_path'],
                     original_claim=row['target']['original_claim'], category=row['target']['category'],
+                    verified_claim=row['target']['claim'],
                     source_support=row['source_support'], method=row['method'],
                     limitations=row.get('limitations',[])))
             else:
