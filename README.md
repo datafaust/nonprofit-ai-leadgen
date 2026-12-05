@@ -346,6 +346,10 @@ Candidate model URLs must pass the existing bounded robots-aware transport and
 source/identity checks. No hosted verification, automatic research hook or scheduler is
 included. No new environment variable is required.
 
+Verification currently shares the contact extractor's 256 KiB HTML cap; larger HTTP
+200 responses are rejected before parsing. See [the acquisition investigation](docs/M3.1d.2.md)
+for the held-out failures and proposed bounded adjustment; no limit has been changed.
+
 Independent public inputs are a small local JSON document, supplied with `research
 --id ORGANIZATION_ID --public-input PATH`. Only `fields` go to the provider; provenance
 is retained locally in the run configuration. Omitted fields never fall back to imports.

@@ -1,3 +1,24 @@
+## M3.1d.2 — Source acquisition root cause (investigation complete)
+
+Existing Runs 10/11 and original receipts were traced without new paid research.
+One bounded instrumented replay made ten HTTP requests: three robots and seven
+candidate pages. All seven pages returned HTTP 200 HTML exceeding the existing
+256 KiB cap; LinkedIn robots prohibited the eighth candidate before page retrieval.
+Zero accepted documents means parsing and semantic verification never run. Standing
+authorization is correctly applied; no URL grant or import-permission blocker.
+Original receipts omit transport detail, so historical wire counts/sizes are unknown;
+the replay reproduces every acquisition status and all 88 source-unavailable claims.
+
+The cap is intentional, with an existing regression requiring oversize rejection;
+no straightforward acquisition bug was identified and no production fix was applied.
+Propose a finite verification-specific byte limit through the existing fetch function,
+preserving the contact default and every security control, plus bounded failure metadata
+and boundary tests. Reported before implementation; no pipeline redesign or paid retry.
+All 694 pre-existing data-file hashes unchanged. Relevant suites: 94 passed; whitespace
+check passed. Local evidence stays ignored under data/validation/m322/. Scoped docs
+committed/pushed on the existing branch; PR #7 stays open/unmerged. See
+[execution evidence, URL/claim breakdown, comparison and security review](docs/M3.1d.2.md).
+
 ## M3.1d.1 — Permanent organizational research authorization (complete)
 
 Routine public research/verification of existing and future imported organizations is
