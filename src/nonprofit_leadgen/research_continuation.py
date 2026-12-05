@@ -1,10 +1,12 @@
 """Fail-closed serial batch isolation; no retry, repair, or reservation release."""
 import json
 import math
+import re
+import copy
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 
-from .research_diagnostics import revalidate, parse_original
+from .research_diagnostics import revalidate, parse_original, validate_retention
 from .research_identity import classify_names
 from .research_schema import safe_url
 from .website_check import research_source_restricted
@@ -22,11 +24,7 @@ def quarantinable(db, row):
         return False
     try:
         d = json.loads(row['diagnostics_json'])
-        if (d['completion_status'] != 'completed' or not d['output_complete']
-                or not d['output_retained'] or d['text_origin'] != 'model'
-                or d['artifact_truncated'] or d['citations_truncated']
-                or d.get('systemic') or d.get('security_signal')):
-            return False
+        validate_retention(d)
         replay = revalidate(db, row['run_id'])
         errors = replay['errors']
         if not errors or any(e['code'] not in RECORD_ERRORS for e in errors):
@@ -61,61 +59,149 @@ def quarantinable(db, row):
         return False
 
 
-def cumulative_spend(db, billing_directory=None):
-    """Reconcile existing SQLite research intents and optional semantic journal.
+def timestamp(value):
+    stamp = datetime.fromisoformat(value)
+    if stamp.tzinfo is None:
+        raise ValueError('timezone_required')
+    return stamp
 
-    The opt-in budget is cumulative for the entire research database, plus all
-    supplied semantic journal costs. Missing settlements never free reservations.
-    """
+
+def charge_id(metrics, seen):
+    identifier = metrics.get('request_id')
+    if not isinstance(identifier, str) or not identifier.strip() or identifier in seen:
+        raise ValueError('missing_or_duplicate_provider_charge')
+    seen.add(identifier)
+
+
+def semantic_spend(directory, seen, intervals):
+    """Read the actual OpenRouterVerifier reservation/settlement contract."""
+    from .verification import load_json
+    directory = Path(directory)
+    if not directory.is_dir():
+        raise ValueError('missing_semantic_journal')
+    reserved = {p.name.removesuffix('-reserved.json'): p for p in directory.glob('*-reserved.json')}
+    settled = {p.name.removesuffix('-settled.json'): p for p in directory.glob('*-settled.json')}
+    if reserved.keys() != settled.keys():
+        raise ValueError('unsettled_or_unmatched_semantic_journal')
+    allowance = load_json(directory / 'allowance.json')['budget']
+    if not known_cost(allowance) or not 0 < allowance <= .25:
+        raise ValueError('invalid_semantic_allowance')
     total = 0.0
+    entries = [(load_json(path), load_json(settled[key])) for key, path in reserved.items()]
+    for intent, final in sorted(entries, key=lambda pair: timestamp(pair[0]['reserved_at'])):
+        m = final['metrics']
+        if not isinstance(m, dict) or not isinstance(m.get('provider_completion'), dict):
+            raise ValueError('invalid_semantic_metrics')
+        cost, reservation = m['actual_cost'], intent['reservation']
+        start, end = timestamp(intent['reserved_at']), timestamp(final['settled_at'])
+        completion = m['provider_completion']
+        binding = intent['input_sha256']
+        if (not isinstance(binding, str) or not re.fullmatch('[a-f0-9]{64}', binding)
+                or m['input_sha256'] != binding or m['reservation'] != reservation
+                or m['cost_kind'] != 'actual' or type(m['retry_count']) is not int or m['retry_count'] != 0
+                or completion.get('endpoint') != 'chat/completions' or completion.get('finish_reason') != 'stop'
+                or completion['native_finish_reason'] not in (None, 'stop')
+                or m.get('tool_calls') not in (None, 0) or m.get('search_calls') not in (None, 0)
+                or final['stop'] is not False or final['diagnostic'] is not None
+                or not known_cost(cost) or not known_cost(reservation) or reservation <= 0
+                or cost > reservation or not start <= end <= datetime.now(timezone.utc) or not known_cost(intent['spent_before'])
+                or abs(intent['spent_before'] - total) > 1e-9
+                or total + reservation > allowance + 1e-9):
+            raise ValueError('inconsistent_semantic_journal')
+        charge_id(m, seen)
+        intervals.append((start, end))
+        total += cost
+    return total
+
+
+def accounting_scope(db, mode, directories, budget):
+    """Explicit immutable declaration, recorded in existing research configuration.
+
+    Persist journal snapshots with each new intent so removing an earlier charge or
+    changing declared scope cannot reset accounting on a later invocation.
+    """
+    from .verification import load_json
+    from .research_identity import digest
+    if mode not in ('research-only', 'shared'):
+        raise ValueError('explicit research-only or shared accounting scope required')
+    paths = sorted(str(Path(p).resolve()) for p in directories)
+    if len(paths) != len(set(paths)) or (mode == 'shared') != bool(paths):
+        raise ValueError('shared scope requires all applicable journals; research-only forbids journals')
+    declaration = dict(mode=mode, directories=paths, budget=budget)
+    snapshots = {}
+    for path in paths:
+        directory = Path(path)
+        if not directory.is_dir():
+            raise ValueError('missing_semantic_journal')
+        for p in [directory / 'allowance.json', *directory.glob('*-reserved.json'), *directory.glob('*-settled.json')]:
+            snapshots[str(p)] = digest(load_json(p))
+    for row in db.execute('SELECT configuration_json FROM research_runs'):
+        config = json.loads(row[0])
+        if not isinstance(config, dict):
+            raise ValueError('invalid_research_configuration')
+        prior = config.get('continuation_accounting')
+        if prior is not None and (prior['scope'] != declaration or any(
+                snapshots.get(k) != v for k, v in prior['journal_snapshots'].items())):
+            raise ValueError('accounting_scope_or_history_changed')
+    return dict(scope=declaration, journal_snapshots=snapshots)
+
+
+def cumulative_spend(db, billing_directory=None, *, billing_directories=()):
+    """Reconcile retained research and declared semantic journals, without repair."""
+    total, seen, intervals = 0.0, set(), []
     for row in db.execute('SELECT * FROM research_runs'):
         metrics = json.loads(row['metrics_json'])
         if not isinstance(metrics, dict):
             raise ValueError('invalid_research_metrics')
+        configuration = json.loads(row['configuration_json'])
+        from .research_identity import digest
+        if (not isinstance(configuration, dict) or digest(configuration) != row['configuration_fingerprint']
+                or configuration.get('request_budget') != row['reserved_cost']
+                or type(configuration.get('retries')) is not int or configuration['retries'] != 0):
+            raise ValueError('inconsistent_research_configuration')
         diagnostic = json.loads(row['diagnostics_json'] or 'null')
-        if (not isinstance(diagnostic, dict) or diagnostic.get('completion_status') != 'completed'
-                or diagnostic.get('systemic') or diagnostic.get('security_signal')):
-            raise ValueError('incomplete_or_unsafe_provider_output')
+        validate_retention(diagnostic)
         cost = metrics.get('actual_cost')
         if (metrics.get('cost_kind') != 'actual' or not known_cost(cost) or not known_cost(row['reserved_cost'])
-                or cost > row['reserved_cost'] or not row['completed_at']
-                or metrics.get('retry_count', 0) != 0
+                or cost > row['reserved_cost'] or row['reserved_cost'] <= 0 or not row['completed_at']
+                or type(metrics.get('retry_count')) is not int or metrics['retry_count'] != 0
                 or row['status'] not in ('completed', 'incomplete')):
             raise ValueError('unsettled_or_inconsistent_research_journal')
-        if row['status'] == 'incomplete' and not quarantinable(db, row):
-            raise ValueError('prior_systemic_or_unknown_failure')
+        charge_id(metrics, seen)
+        start, end = timestamp(row['started_at']), timestamp(row['completed_at'])
+        if not start <= end <= datetime.now(timezone.utc):
+            raise ValueError('inconsistent_research_chronology')
+        intervals.append((start, end))
+        if row['status'] == 'incomplete':
+            if not quarantinable(db, row):
+                raise ValueError('prior_systemic_or_unknown_failure')
+        else:
+            from .research_schema import validate_dossier
+            replay = revalidate(db, row['run_id'])
+            candidate, evidence, _ = validate_dossier(copy.deepcopy(parse_original(diagnostic['output_text'])), diagnostic['citations'])
+            if (row['error_code'] is not None or diagnostic['errors'] != [] or diagnostic['stage'] != 'accepted'
+                    or replay['outcome'] != 'passed' or replay['adjudication_applied']
+                    or not replay['identity_checked'] or candidate != json.loads(row['dossier_json'])
+                    or json.loads(row['citations_json']) != diagnostic['citations']
+                    or [{k: v for k, v in e.items() if k != 'researched_at'} for e in json.loads(row['evidence_json'])]
+                       != [{k: v for k, v in e.items() if k != 'researched_at'} for e in evidence]):
+                raise ValueError('inconsistent_completed_research')
+        candidate = parse_original(diagnostic['output_text'])
+        urls = ([e['url'] for e in candidate['evidence']] + [p['url'] for p in candidate['investigated_pages']]
+                + [c['url'] for c in diagnostic['citations']])
+        if any(not safe_url(u) or research_source_restricted(u) for u in urls):
+            raise ValueError('unsafe_completed_source')
         total += cost
-    if billing_directory is not None:
-        from .verification import load_json
-        directory = Path(billing_directory)
-        if not directory.is_dir():
-            raise ValueError('missing_semantic_journal')
-        reserved = {p.name.removesuffix('-reserved.json'): p for p in directory.glob('*-reserved.json')}
-        settled = {p.name.removesuffix('-settled.json'): p for p in directory.glob('*-settled.json')}
-        if reserved.keys() != settled.keys():
-            raise ValueError('unsettled_or_unmatched_semantic_journal')
-        allowance = load_json(directory / 'allowance.json')['budget']
-        if not known_cost(allowance) or not 0 < allowance <= .25:
-            raise ValueError('invalid_semantic_allowance')
-        semantic = 0.0
-        # Reconcile spent_before chain in reservation timestamp order.
-        entries = [(load_json(path), load_json(settled[key])) for key, path in reserved.items()]
-        for intent, final in sorted(entries, key=lambda pair: pair[0]['reserved_at']):
-            cost = final['metrics']['actual_cost']
-            reservation = intent['reservation']
-            reserved_at = datetime.fromisoformat(intent['reserved_at'])
-            settled_at = datetime.fromisoformat(final['settled_at'])
-            if (reserved_at.tzinfo is None or settled_at.tzinfo is None or reserved_at > settled_at
-                    or final['metrics']['input_sha256'] != intent['input_sha256']
-                    or not isinstance(intent['input_sha256'], str) or len(intent['input_sha256']) != 64):
-                raise ValueError('inconsistent_semantic_binding')
-            if (final['stop'] is not False or not known_cost(cost) or not known_cost(reservation)
-                    or cost > reservation or not known_cost(intent['spent_before'])
-                    or abs(intent['spent_before'] - semantic) > 1e-9
-                    or semantic + reservation > allowance + 1e-9):
-                raise ValueError('inconsistent_semantic_journal')
-            semantic += cost
-        total += semantic
+    paths = list(billing_directories) + ([billing_directory] if billing_directory is not None else [])
+    if len({str(Path(p).resolve()) for p in paths}) != len(paths):
+        raise ValueError('duplicate_semantic_journal')
+    for directory in paths:
+        total += semantic_spend(directory, seen, intervals)
+    previous_end = None
+    for start, end in sorted(intervals):
+        if previous_end is not None and start < previous_end:
+            raise ValueError('overlapping_serial_reservations')
+        previous_end = end
     if not known_cost(total):
         raise ValueError('invalid_cumulative_spend')
     return total

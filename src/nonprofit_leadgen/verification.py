@@ -564,7 +564,7 @@ def validate_answer(answer_text, targets, docs, selected, metrics, finish='stop'
 
 def verify_research_run(db, run_id, *, directory='data/verification', documents=(),
                         approved_urls=None, restricted_urls=(), semantic=False, as_of=None, semantic_backend='openrouter',
-                        semantic_budget=None, semantic_client=None):
+                        semantic_budget=None, semantic_client=None, adjudication=None):
     """Append independent receipt; no DB writes, inference retries or backend fallback."""
     if (type(run_id) is not int or run_id < 1 or type(semantic) is not bool or
             (approved_urls is not None and (not isinstance(approved_urls,(list,tuple)) or len(approved_urls)>25 or
@@ -594,7 +594,7 @@ def verify_research_run(db, run_id, *, directory='data/verification', documents=
         semantic_budget=getattr(semantic_client,'budget',semantic_budget),
         prompt_sha256=checks.fingerprint(PROMPT),
         semantic_schema=SEMANTIC_SCHEMA, html_response_size_limit=MAX_HTML_BYTES, acquisition_policy='public-organizational-sources-1',
-        approved_urls=sorted(set(approved_urls)) if approved_urls is not None else None, restricted_urls=sorted(set(restricted_urls)))
+        approved_urls=[] if adjudication is not None else sorted(set(approved_urls)) if approved_urls is not None else None, restricted_urls=sorted(set(restricted_urls)))
     report = dict(verification_id=attempt, research_run_id=run_id, database=db_path,
         verified_at=stamp, status='running', configuration=config,
         configuration_fingerprint=checks.fingerprint(json.dumps(config,sort_keys=True)),
@@ -603,12 +603,42 @@ def verify_research_run(db, run_id, *, directory='data/verification', documents=
     start = time.monotonic()
     try:
         run = db.execute('SELECT * FROM research_runs WHERE run_id=?',(run_id,)).fetchone()
-        if run is None or run['status'] != 'completed' or not run['dossier_json']:
-            raise ValueError('completed research dossier required')
-        report['dossier_sha256'] = checks.fingerprint(run['dossier_json'])
+        if run is None:
+            raise ValueError('unknown research run')
         report['research_run_fingerprint'] = checks.fingerprint(json.dumps(dict(run),sort_keys=True))
         report['organization_id'] = run['organization_id']
-        dossier = json.loads(run['dossier_json'])
+        if adjudication is not None:
+            from .research_diagnostics import revalidate, parse_original, validate_retention
+            from .research_identity import digest, sha256, NAME_VERSION
+            # Derived verification is retained-input only: no new acquisition.
+            if approved_urls not in (None, [], ()):
+                raise ValueError('adjudicated verification requires retained sources only')
+            approved_urls = []
+            documents = validate_documents(list(documents))
+            if any(d['incomplete'] or any(checks.INJECTION.search(x) for x in d['excerpts'])
+                   or any(net.research_source_restricted(u, restricted_urls) for u in (d['url'], d['requested_url']))
+                   for d in documents):
+                raise ValueError('unsafe or incomplete adjudicated sources')
+            diagnostic = json.loads(run['diagnostics_json'])
+            validate_retention(diagnostic)
+            replay = revalidate(db, run_id, adjudication=adjudication, sources=documents)
+            report['adjudicated_replay'] = replay
+            if replay['outcome'] != 'passed' or replay.get('adjudication_applied') is not True:
+                raise ValueError('successful explicitly adjudicated replay required')
+            dossier, _, _ = validate_dossier(parse_original(diagnostic['output_text']), diagnostic['citations'])
+            report['input_binding'] = dict(kind='adjudicated-retained-output-1',
+                original_status=run['status'], input_sha256=run['input_fingerprint'],
+                output_sha256=sha256(diagnostic['output_text']), diagnostic_sha256=digest(diagnostic),
+                adjudication_sha256=digest(adjudication), adjudication=adjudication,
+                source_snapshots_sha256=digest(documents), source_snapshots=documents,
+                validator_version=replay['validator_version'], name_version=NAME_VERSION,
+                human_review_status='pending')
+            report['dossier_sha256'] = digest(dossier)
+        else:
+            if run['status'] != 'completed' or not run['dossier_json']:
+                raise ValueError('completed research dossier required')
+            report['dossier_sha256'] = checks.fingerprint(run['dossier_json'])
+            dossier = json.loads(run['dossier_json'])
         validate_dossier(copy.deepcopy(dossier))
         targets, excluded, evidence = targets_for(run_id,dossier)
         report['excluded_targets'] = excluded

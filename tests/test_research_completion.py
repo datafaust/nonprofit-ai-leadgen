@@ -184,7 +184,11 @@ def backend_sequence(kinds):
         if kind in ('nan', 'inf', 'negative', 'overrun', 'unknown_cost'):
             payload['usage']['cost'] = dict(nan=float('nan'), inf=float('inf'), negative=-1,
                                           overrun=.26, unknown_cost=None)[kind]
-        return parse_response(payload)
+        import uuid
+        payload['id'] = uuid.uuid4().hex
+        result = parse_response(payload)
+        result.metrics['retry_count'] = 0
+        return result
     return Mock(research=call)
 
 
@@ -195,7 +199,7 @@ def test_default_stop_and_opt_in_continuation(db, monkeypatch):
     assert len(reports) == 1 and 'quarantined' not in reports[0]
     # Restart must skip prior history; no automatic retry.
     monkeypatch.setattr(research, 'select_batch', lambda *_, **kw: [{'organization_id': oid} for oid in ids[1:3]])
-    reports = research.run_batch(db, 'business_paid', SETTINGS, limit=4, backend=backend, continue_record_failures=True)
+    reports = research.run_batch(db, 'business_paid', SETTINGS, limit=4, backend=backend, continue_record_failures=True, accounting_mode='research-only')
     assert [r['organization_id'] for r in reports] == ids[1:3]
     assert reports[0]['quarantined'] and reports[1]['status'] == 'completed'
     assert reports[-1]['batch_coverage'] == dict(attempted=2, completed=1, quarantined=1)
@@ -207,7 +211,7 @@ def test_default_stop_and_opt_in_continuation(db, monkeypatch):
 def test_systemic_and_unknown_failures_stop(db, monkeypatch, kind):
     setup_batch(db, monkeypatch)
     reports = research.run_batch(db, 'business_paid', SETTINGS, limit=4,
-                                 backend=backend_sequence([kind, 'good']), continue_record_failures=True)
+                                 backend=backend_sequence([kind, 'good']), continue_record_failures=True, accounting_mode='research-only')
     assert len(research.history(db)) == 1
     assert not reports[0].get('quarantined')
 
@@ -216,7 +220,7 @@ def test_systemic_and_unknown_failures_stop(db, monkeypatch, kind):
 def test_quarantine_limits(db, monkeypatch, kinds, attempts):
     setup_batch(db, monkeypatch, len(kinds))
     reports = research.run_batch(db, 'business_paid', SETTINGS, limit=len(kinds),
-                                 backend=backend_sequence(kinds), continue_record_failures=True)
+                                 backend=backend_sequence(kinds), continue_record_failures=True, accounting_mode='research-only')
     assert len(reports) == attempts and reports[-1]['stop_reason'] == 'quarantine_limit'
 
 
@@ -229,7 +233,7 @@ def test_eligibility_history_budget_rechecked(db, monkeypatch):
         db.execute("UPDATE organizations SET suppression_reason='hold' WHERE organization_id=?", (ids[1],)); db.commit()
         return r
     backend.research = call
-    reports = research.run_batch(db, 'business_paid', SETTINGS, limit=4, backend=backend, continue_record_failures=True)
+    reports = research.run_batch(db, 'business_paid', SETTINGS, limit=4, backend=backend, continue_record_failures=True, accounting_mode='research-only')
     assert reports[0]['quarantined'] and reports[1]['status'] == 'blocked' and len(research.history(db)) == 1
 
 
@@ -237,21 +241,32 @@ def test_eligibility_history_budget_rechecked(db, monkeypatch):
 def test_exact_cumulative_reservation_boundary(db, monkeypatch, budget, attempts):
     setup_batch(db, monkeypatch)
     reports = research.run_batch(db, 'business_paid', replace(SETTINGS, batch_budget=budget), limit=4,
-                                 backend=backend_sequence(['suffix', 'good']), continue_record_failures=True)
+                                 backend=backend_sequence(['suffix', 'good']), continue_record_failures=True, accounting_mode='research-only')
     assert len(research.history(db)) == attempts and reports[-1]['status'] == 'budget_stopped'
 
 
 def journal(tmp_path, change=None):
-    directory = tmp_path/'billing'; directory.mkdir()
-    def write(name, data): (directory/name).write_text(json.dumps(data))
-    write('allowance.json', dict(budget=.25))
-    write('one-reserved.json', dict(reserved_at='2026-12-01T00:00:00Z', reservation=.1, spent_before=0, input_sha256='a'*64))
-    write('one-settled.json', dict(stop=False, settled_at='2026-12-01T00:00:01Z', metrics=dict(actual_cost=.01, input_sha256='a'*64)))
-    if change == 'pending': (directory/'one-settled.json').unlink()
-    if change == 'unmatched': (directory/'one-reserved.json').unlink()
-    if change == 'stop': write('one-settled.json', dict(stop=True, metrics=dict(actual_cost=.01)))
-    if change == 'cost': write('one-settled.json', dict(stop=False, metrics=dict(actual_cost=.11)))
-    if change == 'chain': write('one-reserved.json', dict(reserved_at='x', reservation=.1, spent_before=.02))
+    # Exercise the production writer contract with fake transport, never a reduced
+    # handcrafted settlement schema.
+    from test_verification_openrouter import client
+    from test_evidence_verification import target, source
+    from nonprofit_leadgen.verification import load_json, write_json
+    with pytest.MonkeyPatch.context() as mp:
+        verifier = client(tmp_path, mp)
+        verifier.verify([target()], [source()], '2026-12-05')
+    directory = tmp_path / 'billing'
+    reserved = next(directory.glob('*-reserved.json'))
+    settled = next(directory.glob('*-settled.json'))
+    if change == 'pending': settled.unlink()
+    if change == 'unmatched': reserved.unlink()
+    if change in ('stop', 'cost'):
+        final = load_json(settled)
+        if change == 'stop': final['stop'] = True
+        if change == 'cost': final['metrics']['actual_cost'] = 1
+        settled.unlink(); write_json(settled, final)
+    if change == 'chain':
+        intent = load_json(reserved); intent['spent_before'] = .02
+        reserved.unlink(); write_json(reserved, intent)
     return directory
 
 
@@ -259,29 +274,29 @@ def journal(tmp_path, change=None):
 def test_inconsistent_semantic_journal_stops_before_dispatch(db, monkeypatch, tmp_path, change):
     setup_batch(db, monkeypatch)
     reports = research.run_batch(db, 'business_paid', SETTINGS, limit=4, backend=backend_sequence(['good']),
-                                 continue_record_failures=True, billing_directory=journal(tmp_path, change))
+                                 continue_record_failures=True, accounting_mode='shared', billing_directory=journal(tmp_path, change))
     assert reports[0]['status'] == 'safety_stopped' and not research.history(db)
 
 
 def test_semantic_cost_is_in_cumulative_budget(db, monkeypatch, tmp_path):
     setup_batch(db, monkeypatch)
     reports = research.run_batch(db, 'business_paid', replace(SETTINGS, batch_budget=.25), limit=4,
-        backend=backend_sequence(['good']), continue_record_failures=True, billing_directory=journal(tmp_path))
+        backend=backend_sequence(['good']), continue_record_failures=True, accounting_mode='shared', billing_directory=journal(tmp_path))
     assert reports[0]['status'] == 'budget_stopped' and not research.history(db)
 
 
 def test_resource_interruption_and_prior_uncertain_stop(db, monkeypatch):
     setup_batch(db, monkeypatch)
     with pytest.raises(MemoryError):
-        research.run_batch(db, 'business_paid', SETTINGS, limit=4, backend=backend_sequence(['resource']), continue_record_failures=True)
+        research.run_batch(db, 'business_paid', SETTINGS, limit=4, backend=backend_sequence(['resource']), continue_record_failures=True, accounting_mode='research-only')
     assert research.history(db)[0]['status'] == 'interrupted'
-    reports = research.run_batch(db, 'business_paid', SETTINGS, limit=4, backend=backend_sequence(['good']), continue_record_failures=True)
+    reports = research.run_batch(db, 'business_paid', SETTINGS, limit=4, backend=backend_sequence(['good']), continue_record_failures=True, accounting_mode='research-only')
     assert reports[0]['status'] == 'safety_stopped' and len(research.history(db)) == 1
 
 
 def test_force_retries_forbidden(db):
     for kwargs, settings in ((dict(force=True), SETTINGS), ({}, replace(SETTINGS, retries=1))):
-        with pytest.raises(ValueError): research.run_batch(db, 'business_paid', settings, continue_record_failures=True, **kwargs)
+        with pytest.raises(ValueError): research.run_batch(db, 'business_paid', settings, continue_record_failures=True, accounting_mode='research-only', **kwargs)
 
 
 def test_retained_runs_read_only():
@@ -319,18 +334,20 @@ def test_malformed_or_stale_artifacts(db, change):
     assert revalidate(db, run, adjudication=a, sources=sources)['outcome'] == 'failed'
 
 
-def test_preexisting_history_added_between_dispatches_is_not_retried(db, monkeypatch):
+def test_overlapping_direct_execution_is_rejected(db, monkeypatch):
     ids = setup_batch(db, monkeypatch)
     backend = backend_sequence(['suffix', 'good'])
     original = backend.research
     def call(prepared, settings):
         r = original(prepared, settings)
-        research.execute(db, ids[1], 'business_paid', SETTINGS, backend=backend_sequence(['good']))
+        with pytest.raises(ValueError):
+            research.execute(db, ids[1], 'business_paid', SETTINGS, backend=backend_sequence(['good']),
+                             continuation_accounting=json.loads(research.history(db)[0]['configuration_json'])['continuation_accounting'])
         return r
     backend.research = call
-    reports = research.run_batch(db, 'business_paid', SETTINGS, limit=4, backend=backend, continue_record_failures=True)
-    assert reports[1]['status'] == 'skipped'
-    assert len(research.history(db, ids[1])) == 1
+    reports = research.run_batch(db, 'business_paid', SETTINGS, limit=1, backend=backend, continue_record_failures=True, accounting_mode='research-only')
+    assert reports[0]['quarantined']
+    assert not research.history(db, ids[1])
 
 
 def test_journal_changed_after_first_dispatch_stops_next(db, monkeypatch, tmp_path):
@@ -340,12 +357,12 @@ def test_journal_changed_after_first_dispatch_stops_next(db, monkeypatch, tmp_pa
     original = backend.research
     def call(prepared, settings):
         r = original(prepared, settings)
-        (directory/'one-settled.json').unlink()
+        next(directory.glob('*-settled.json')).unlink()
         return r
     backend.research = call
     reports = research.run_batch(db, 'business_paid', SETTINGS, limit=4, backend=backend,
-                                 continue_record_failures=True, billing_directory=directory)
-    assert reports[0]['quarantined'] and reports[1]['status'] == 'safety_stopped'
+                                 continue_record_failures=True, accounting_mode='shared', billing_directory=directory)
+    assert reports[0]['stop_reason'] == 'unsettled_or_inconsistent_history_or_journal'
     assert len(research.history(db)) == 1
 
 
@@ -379,5 +396,5 @@ def test_retained_systemic_signal_prevents_continuation(db, monkeypatch, signal)
         result.diagnostics[signal] = True
         return result
     backend.research = call
-    reports = research.run_batch(db, 'business_paid', SETTINGS, limit=4, backend=backend, continue_record_failures=True)
+    reports = research.run_batch(db, 'business_paid', SETTINGS, limit=4, backend=backend, continue_record_failures=True, accounting_mode='research-only')
     assert len(research.history(db)) == 1 and not reports[0].get('quarantined')

@@ -97,7 +97,8 @@ def main(argv=None):
     research.add_argument('--limit', type=int, default=1)
     research.add_argument('--force', action='store_true')
     research.add_argument('--continue-record-failures', action='store_true', help='Opt in to bounded quarantine; budget becomes cumulative database research spending')
-    research.add_argument('--billing-directory', help='Existing semantic billing directory to reconcile in continuation mode')
+    research.add_argument('--accounting-scope', choices=('research-only', 'shared'), help='Required explicit cumulative scope for continuation; bound to later invocations')
+    research.add_argument('--billing-directory', action='append', default=[], help='Declare every applicable semantic billing directory for shared scope; repeat for multiple journals')
     research.add_argument('--preview', '--dry-run', action='store_true')
     research.add_argument('--backend', default='openrouter')
     research.add_argument('--model')
@@ -133,6 +134,7 @@ def main(argv=None):
         vp.add_argument('--run', type=int, required=True)
         vp.add_argument('--directory', default='data/verification')
         if command == 'research-verify':
+            vp.add_argument('--adjudication', help='Explicit local human name-only decision; verify a derived input without promoting research')
             vp.add_argument('--sources', help='Retained source document JSON; no review labels')
             vp.add_argument('--approved-urls', help='Optional narrowing URL list; [] disables acquisition')
             vp.add_argument('--restricted-urls', help='JSON list of prohibited source URLs, including retained sources')
@@ -154,7 +156,7 @@ def main(argv=None):
                         documents=load_json(args.sources) if args.sources else [], approved_urls=urls,
                         semantic=args.semantic or args.local_semantic,
                         semantic_backend='ollama' if args.local_semantic else args.semantic_backend,
-                        semantic_budget=args.semantic_budget, restricted_urls=load_json(args.restricted_urls) if args.restricted_urls else ())
+                        semantic_budget=args.semantic_budget, adjudication=load_json(args.adjudication,32000) if args.adjudication else None, restricted_urls=load_json(args.restricted_urls) if args.restricted_urls else ())
                     print(json.dumps({k:report[k] for k in ('verification_id','research_run_id','status','receipt_path','metrics')}))
                     return 1 if report['status']=='failed' else 0
                 report = verification_history(db,args.run,args.directory)
@@ -188,7 +190,7 @@ def main(argv=None):
                     if args.budget is not None:
                         values['batch_budget'] = args.budget
                     from .verification import load_json
-                    report = run_batch(db,args.campaign,ResearchSettings(**values),organization_id=args.id,limit=args.limit,force=args.force,preview=args.preview,continue_record_failures=args.continue_record_failures,billing_directory=args.billing_directory,public_input=load_json(args.public_input,12000) if args.public_input else None)
+                    report = run_batch(db,args.campaign,ResearchSettings(**values),organization_id=args.id,limit=args.limit,force=args.force,preview=args.preview,continue_record_failures=args.continue_record_failures,accounting_mode=args.accounting_scope,billing_directories=args.billing_directory,public_input=load_json(args.public_input,12000) if args.public_input else None)
                 elif args.command == 'research-authorize':
                     targets = {field:getattr(args,field) or os.environ.get('OPENROUTER_'+field.upper()) or getattr(ResearchSettings(),field) for field in ('backend','provider','search_engine','fetch_engine')}
                     report = {'authorization_id':authorize(db,args.id,args.campaign,args.source_permission,args.external_approved,args.reason,settings=ResearchSettings(**targets))}

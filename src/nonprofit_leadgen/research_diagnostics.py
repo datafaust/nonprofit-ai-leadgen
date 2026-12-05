@@ -61,6 +61,29 @@ def parse_original(text):
     return json.loads(text, parse_constant=invalid_constant)
 
 
+def validate_retention(d):
+    """Safety/retention contract for positive derived use and continuation."""
+    if (not isinstance(d, dict) or type(d.get('artifact_version')) is not int or d['artifact_version'] != 1
+            or d.get('completion_status') != 'completed' or d.get('termination_reason') not in (None, 'stop')
+            or d.get('text_origin') != 'model'
+            or d.get('systemic') or d.get('security_signal')
+            or any(d.get(k) is not True for k in ('output_retained', 'output_complete'))
+            or any(d.get(k) is not False for k in ('artifact_truncated', 'citations_truncated', 'candidate_omitted'))
+            or not isinstance(d.get('output_text'), str)):
+        raise ValueError('unsafe_or_inconsistent_retention')
+    completion = d.get('provider_completion')
+    if completion is not None and (not isinstance(completion, dict)
+            or completion.get('endpoint') != 'chat/completions' or completion.get('finish_reason') != 'stop'
+            or completion.get('native_finish_reason') not in (None, 'stop')):
+        raise ValueError('inconsistent_provider_completion')
+    size = len(d['output_text'].encode('utf-8'))
+    if (type(d.get('output_bytes')) is not int or type(d.get('retained_bytes')) is not int
+            or size != d['output_bytes'] or size != d['retained_bytes']
+            or d.get('output_limit_bytes') != OUTPUT_LIMIT or not 0 < size <= OUTPUT_LIMIT
+            or d.get('candidate_json') != parse_original(d['output_text'])):
+        raise ValueError('inconsistent_retained_snapshot')
+
+
 def inspection(db, run_id):
     row = db.execute('SELECT * FROM research_runs WHERE run_id=?', (run_id,)).fetchone()
     if row is None:
@@ -110,7 +133,7 @@ def revalidate(db, run_id, *, adjudication=None, sources=()):
             errors.append(issue('adjudication', 'invalid_adjudication', '$', 'Adjudication bindings or acquired evidence are invalid'))
         else:
             # No adjudication can erase contradictory identity/domain evidence.
-            if approved and all(e['code'] == 'identity_name_differs' for e in errors):
+            if approved and errors == d.get('errors') and all(e['code'] == 'identity_name_differs' for e in errors):
                 applied = bool(errors)
                 errors = []
     warnings = []

@@ -152,12 +152,24 @@ def recover(db, run_id):
         raise ValueError('run is not running')
 
 
-def execute(db, organization_id, campaign, settings, *, force=False, backend=None, public_input=None):
+def execute(db, organization_id, campaign, settings, *, force=False, backend=None, public_input=None, continuation_accounting=None):
     settings.validate()
     if settings.prompt_version == 'organization-research-3' and settings.research_as_of is None:
         settings = replace(settings, research_as_of=datetime.now(timezone.utc).date().isoformat())
     if db.in_transaction:
         raise ValueError('commit local changes before research')
+    for prior in db.execute('SELECT configuration_json FROM research_runs'):
+        binding = json.loads(prior[0]).get('continuation_accounting')
+        if binding is not None and (continuation_accounting is None or binding['scope'] != continuation_accounting['scope']):
+            raise ValueError('bound continuation accounting scope required')
+    if continuation_accounting is not None:
+        from .research_continuation import accounting_scope, cumulative_spend
+        scope = continuation_accounting['scope']
+        current = accounting_scope(db, scope['mode'], scope['directories'], settings.batch_budget)
+        if (force or settings.retries or current != continuation_accounting
+                or cumulative_spend(db, billing_directories=scope['directories']) + settings.request_budget
+                   > settings.batch_budget + 1e-9):
+            raise ValueError('invalid or exhausted continuation accounting')
     gate = check_authorization(db,organization_id,campaign,settings,public_input)
     if not gate['allowed']:
         return dict(status='blocked', **gate)
@@ -171,6 +183,8 @@ def execute(db, organization_id, campaign, settings, *, force=False, backend=Non
         raise ValueError('research input too large')
     configuration = settings.configuration()
     configuration['authorization_policy'] = gate['policy']
+    if continuation_accounting is not None:
+        configuration['continuation_accounting'] = continuation_accounting
     if public_input is not None:
         configuration['public_input_provenance'] = public_input
     start = time.monotonic()
@@ -241,7 +255,8 @@ def execute(db, organization_id, campaign, settings, *, force=False, backend=Non
 
 
 def run_batch(db, campaign, settings, *, organization_id=None, limit=1, force=False, preview=False, backend=None, public_input=None,
-              continue_record_failures=False, max_consecutive_failures=2, max_total_failures=3, billing_directory=None):
+              continue_record_failures=False, max_consecutive_failures=2, max_total_failures=3, billing_directory=None,
+              accounting_mode=None, billing_directories=()):
     settings.validate()
     if type(limit) is not int or not 1 <= limit <= 10:
         raise ValueError('research batch limit must be 1–10')
@@ -250,7 +265,12 @@ def run_batch(db, campaign, settings, *, organization_id=None, limit=1, force=Fa
         raise ValueError('invalid continuation limits')
     if continue_record_failures and (force or settings.retries):
         raise ValueError('continuation forbids retries and forced history replacement')
-    if billing_directory is not None and not continue_record_failures:
+    if not isinstance(billing_directories, (list, tuple)):
+        raise ValueError('invalid billing directories')
+    journals = list(billing_directories) + ([billing_directory] if billing_directory is not None else [])
+    if continue_record_failures and accounting_mode not in ('research-only', 'shared'):
+        raise ValueError('explicit accounting scope required for continuation')
+    if (journals or accounting_mode is not None) and not continue_record_failures:
         raise ValueError('billing journal requires explicit continuation mode')
     if public_input is not None and not organization_id:
         raise ValueError('independent public input requires one organization ID')
@@ -270,15 +290,17 @@ def run_batch(db, campaign, settings, *, organization_id=None, limit=1, force=Fa
                 cost_limit_warning='Local reservations cannot cap an in-flight provider charge'))
             continue
         if continue_record_failures:
-            from .research_continuation import cumulative_spend, quarantinable
+            from .research_continuation import cumulative_spend, quarantinable, accounting_scope
             try:
-                charged = cumulative_spend(db, billing_directory)
+                binding = accounting_scope(db, accounting_mode, journals, settings.batch_budget)
+                charged = cumulative_spend(db, billing_directories=journals)
             except (ValueError, TypeError, KeyError, OSError, RecursionError):
                 reports.append(dict(status='safety_stopped', reason='unsettled_or_inconsistent_history_or_journal'))
                 break
         if charged + settings.request_budget > settings.batch_budget + 1e-9:
             reports.append(dict(status='budget_stopped',reserved_spend=charged)); break
-        report = execute(db,oid,campaign,settings,force=force,backend=backend,public_input=public_input)
+        report = execute(db,oid,campaign,settings,force=force,backend=backend,public_input=public_input,
+                         continuation_accounting=binding if continue_record_failures else None)
         reports.append(dict(organization_id=oid,**report))
         if continue_record_failures:
             if 'run_id' not in report or report['status'] not in ('completed', 'incomplete'):
@@ -287,6 +309,11 @@ def run_batch(db, campaign, settings, *, organization_id=None, limit=1, force=Fa
             from .research_continuation import known_cost
             actual = report.get('metrics', {}).get('actual_cost')
             if not known_cost(actual) or actual > settings.request_budget:
+                break
+            try:
+                cumulative_spend(db, billing_directories=journals)
+            except (ValueError, TypeError, KeyError, OSError, RecursionError):
+                reports[-1]['stop_reason'] = 'unsettled_or_inconsistent_history_or_journal'
                 break
             if report['status'] != 'completed':
                 if not quarantinable(db, row):

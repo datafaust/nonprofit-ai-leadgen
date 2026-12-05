@@ -1,3 +1,27 @@
+## M3.1d.5 review remediation — offline implementation
+
+Remediate the six accounting/identity finding categories for `9a56c45`: explicit
+bound research-only/shared scope and all declared journals; actual semantic writer
+contract; duplicate-charge/serial-chain rejection; completed-history retention and
+unadjudicated replay consistency; retained safety vetoes on adjudication; all
+standalone/stacked legal-designator spellings. Persist bindings in existing run
+configuration; no migration, new dependency or accounting subsystem.
+
+Add explicit adjudicated-input verification using original retained output and
+successful `adjudication_applied=True` replay. Feed the validated derived candidate
+through the existing verifier and write a separate source/adjudication/version-bound
+receipt. Original mismatch/status/dossier remain unchanged, human review pending;
+no preference, contact acceptance or canonical update. Retained sources only.
+
+Synthetic regressions use actual semantic settlement writer with fake transport.
+215 remediation/completion and 794 full offline tests pass; compatibility and
+offline lock checks pass. All 937 preservation hashes unchanged; no new data files.
+Validation/preservation results are recorded in
+[the remediation evaluation](docs/M3.1d.5.md#review-remediation-and-derived-verification).
+No paid inference, acquisition, real adjudication, cohort continuation, operational
+writes or deployment. Commit/push scoped changes on PR #7; leave open/unmerged and
+preserve unrelated PLAN, .gitignore and M3.1b.1 edits.
+
 ## M3.1d.5 — Minimal research completion improvements (implemented offline)
 
 Implements the diagnostic at `cabb3fc` in docs/M3.1d.4.md. Pure versioned name

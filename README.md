@@ -315,8 +315,10 @@ Replay never changes stored status, contacts or canonical identities.
 
 `research --continue-record-failures` explicitly enables bounded quarantine (two
 consecutive or three total failures). In this mode `--budget` is cumulative across
-all research history in the isolated database. Supply `--billing-directory` when
-semantic charges share that allowance. Unknown costs, unsettled journals and systemic
+all research history in the isolated database. Explicit `--accounting-scope research-only`
+or `--accounting-scope shared` is required. Shared scope requires every applicable
+semantic journal via repeated `--billing-directory` options. The scope, ceiling and
+observed journal snapshots bind subsequent invocations; omission or change stops. Unknown costs, unsettled journals and systemic
 failures stop; force and retries are forbidden. Default batches and existing evaluation
 drivers retain their current stops. These options do not authorize resuming the frozen
 cohort. See [the implementation and artifact contract](docs/M3.1d.5.md).
@@ -331,6 +333,16 @@ response envelopes remain excluded.
 
 
 ### Explicit research verification
+
+A separate retained-input path accepts `research-verify --run RUN_ID --adjudication
+LOCAL_JSON --sources ACQUIRED_DOCUMENTS_JSON`. It requires a fresh successful replay
+with `adjudication_applied=True`; retained safety flags, incomplete retention and
+structural errors veto it. It verifies the original derived candidate through the
+existing checks and writes a separate hash-bound receipt, preserving the original
+name mismatch, status and dossier. This path disables acquisition and rejects nonempty
+`--approved-urls`. Semantic verification remains explicit and uses existing controls.
+It cannot select preference, accept contacts or update canonical data. Human review
+remains pending. See [the review remediation](docs/M3.1d.5.md#review-remediation-and-derived-verification).
 
 Verification is separate from original research and human approval. It writes UUID
 JSON receipts under ignored `data/verification/`, with source blocks, outcomes,

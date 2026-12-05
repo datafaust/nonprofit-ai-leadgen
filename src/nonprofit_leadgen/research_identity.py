@@ -10,9 +10,10 @@ from difflib import SequenceMatcher
 from urllib.parse import urlsplit
 from datetime import datetime, timezone
 
-NAME_VERSION = 'name-relationship-1'
+NAME_VERSION = 'name-relationship-2'
 # No transliteration, fuzzy matching, general punctuation stripping or Unicode folding.
 SUFFIX = re.compile(r'^(?P<base>.+?)(?:, *| +)(?P<suffix>inc\.?|incorporated|llc|l\.l\.c\.|pllc|p\.l\.l\.c\.)$', re.I)
+DESIGNATOR = re.compile(r'(?:inc\.?|incorporated|llc|l\.l\.c\.|pllc|p\.l\.l\.c\.)', re.I)
 SPACE = re.compile(r'[ \t\r\n]+')
 
 
@@ -43,10 +44,10 @@ def classify_names(claimed, reported):
             base = match['base']
             suffix = match['suffix']
             # Empty/designator-only bases and stacked legal forms are ambiguous.
-            if not any(c.isalnum() for c in base) or base.rstrip(',. ') in ('inc', 'incorporated', 'llc', 'pllc') or SUFFIX.fullmatch(base):
+            if not any(c.isalnum() for c in base) or DESIGNATOR.fullmatch(base.strip(', ')) or SUFFIX.fullmatch(base):
                 return None, suffix
             return base, suffix
-        if value.rstrip('.') in ('inc', 'incorporated', 'llc', 'pllc'):
+        if DESIGNATOR.fullmatch(value):
             return None, value
         return value, None
     lb, ls = split(left); rb, rs = split(right)
@@ -113,12 +114,17 @@ def adjudicated_name(row, diagnostic, candidate, adjudication, sources):
             or diagnostic.get('text_origin') != 'model' or diagnostic.get('artifact_version') != 1
             or row['schema_version'] != 1):
         reject()
+    from .research_diagnostics import validate_retention
+    validate_retention(diagnostic)
     docs = {d['document_id']: d for d in validate_documents(sources)}
     refs = a['source_refs']
     if not isinstance(refs, list) or not 1 <= len(refs) <= 20:
         reject()
     seen = set()
-    if any(research_source_restricted(e['url']) for e in candidate['evidence']):
+    urls_to_check = ([e['url'] for e in candidate['evidence']]
+                     + [p['url'] for p in candidate['investigated_pages']]
+                     + [c['url'] for c in diagnostic['citations']])
+    if any(research_source_restricted(u) for u in urls_to_check):
         reject()
     urls = {e['url'] for e in candidate['evidence'] if e['source_type'] == 'first_party'}
     website = diagnostic.get('identity_claims', {}).get('website')
