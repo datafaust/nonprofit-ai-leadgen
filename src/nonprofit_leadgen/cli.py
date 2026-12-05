@@ -124,13 +124,16 @@ def main(argv=None):
         rp = sub.add_parser(command)
         rp.add_argument('--run', required=True, type=int)
     for command in ('research-verify', 'research-verification-history'):
-        vp = sub.add_parser(command, help='Explicit local verification receipts; no database writes')
+        vp = sub.add_parser(command, help='Explicit verification receipts; no database writes')
         vp.add_argument('--run', type=int, required=True)
         vp.add_argument('--directory', default='data/verification')
         if command == 'research-verify':
             vp.add_argument('--sources', help='Retained source document JSON; no review labels')
             vp.add_argument('--approved-urls', help='Optional narrowing URL list; [] disables acquisition')
             vp.add_argument('--restricted-urls', help='JSON list of prohibited source URLs, including retained sources')
+            vp.add_argument('--semantic', action='store_true', help='Enable semantic verification')
+            vp.add_argument('--semantic-backend', choices=('openrouter','ollama'), default='openrouter')
+            vp.add_argument('--semantic-budget', type=float, help='Cumulative USD ceiling for this receipt directory (maximum 0.25)')
             vp.add_argument('--local-semantic', action='store_true', help='Use installed local Ollama model; no hosted fallback')
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
@@ -144,7 +147,9 @@ def main(argv=None):
                         raise ValueError('approved URLs must be a list of at most 25 exact source URLs')
                     report = verify_research_run(db, args.run, directory=args.directory,
                         documents=load_json(args.sources) if args.sources else [], approved_urls=urls,
-                        semantic=args.local_semantic, restricted_urls=load_json(args.restricted_urls) if args.restricted_urls else ())
+                        semantic=args.semantic or args.local_semantic,
+                        semantic_backend='ollama' if args.local_semantic else args.semantic_backend,
+                        semantic_budget=args.semantic_budget, restricted_urls=load_json(args.restricted_urls) if args.restricted_urls else ())
                     print(json.dumps({k:report[k] for k in ('verification_id','research_run_id','status','receipt_path','metrics')}))
                     return 1 if report['status']=='failed' else 0
                 report = verification_history(db,args.run,args.directory)

@@ -316,7 +316,7 @@ final choice, not a hidden server-tool transcript. Tool arguments/results and un
 response envelopes remain excluded.
 
 
-### Explicit local research verification
+### Explicit research verification
 
 Verification is separate from original research and human approval. It writes UUID
 JSON receipts under ignored `data/verification/`, with source blocks, outcomes,
@@ -336,15 +336,36 @@ uv run nonprofit-leadgen --db data/validation/m319/isolated.db research-verifica
 Default execution reuses retained sources and acquires missing relevant public evidence
 URLs under the standing policy (maximum 25 URLs per execution). To guarantee offline
 source reuse, pass `--approved-urls` pointing to a local JSON file containing `[]`.
-`--local-semantic` explicitly enables the installed `qwen3.8-27b-16k:latest` model
+Semantic verification is opt-in with `--semantic`. Its default backend is
+`--semantic-backend openrouter`, using `openai/gpt-5-mini` at minimal supported
+reasoning effort (the model requires reasoning). Supply `--semantic-budget 0.25`
+(or a smaller positive USD ceiling) for the cumulative spend in that receipt directory.
+The adapter reuses existing OpenRouter authentication/transport and OpenAI-only,
+no-fallback, data-collection-denied, ZDR routing. It sends only the selected public
+claim and bounded public-source blocks; web/search/fetch and all other tools/plugins
+are disabled. It never sends private notes, whole databases or human audit labels.
+The original prompt, 12-block/6,500-character selection, schema, IDs and local
+validation are shared with Ollama. Acquisition and receipts remain local.
+
+A local append-only `billing/` journal reserves bounded input/output cost before
+serial POSTs and settles actual reported cost. Missing/unknown charges, interrupted
+requests, incomplete responses, changed pricing or reservation overruns stop execution;
+there are no retries or backend fallbacks. Reuse the same directory to share its
+ceiling across runs; changing directories does not create new spending authorization.
+Reservations cannot guarantee a hard cap on a provider's in-flight charge. Keep the
+journal with the receipts; do not clear holds to resume an incomplete experiment.
+
+`--semantic --semantic-backend ollama` or the compatible `--local-semantic`
+explicitly enables the installed `qwen3.8-27b-16k:latest` model
 at loopback Ollama; it never downloads or switches models. Optional `--approved-urls`
 optionally narrows acquisition to a JSON list of at most 25 exact URLs; individual
 URL approval is unnecessary. `--restricted-urls` supplies exact URL prohibitions that
 also exclude retained material and apply at every redirect. Yelp is excluded from local
 acquisition and hosted search/fetch; provider compliance remains an external boundary.
 Candidate model URLs must pass the existing bounded robots-aware transport and
-source/identity checks. No hosted verification, automatic research hook or scheduler is
-included. No new environment variable is required.
+source/identity checks. No automatic research hook or scheduler is included.
+Only the existing `OPENROUTER_API_KEY` is needed for hosted semantics; research-model
+environment settings do not change the semantic model. See [remote evaluation](docs/M3.1d.3.md).
 
 Verification uses a **2 MiB** HTML response cap through the shared transport;
 email extraction and other consumers retain their **256 KiB** default. Streaming

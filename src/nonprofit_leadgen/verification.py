@@ -1,6 +1,6 @@
 """Explicit local verification; receipts never promote research or contacts.
 
-SQLite is read only. Retained source files and local model output are untrusted.
+SQLite is read only. Retained source files and all model output are untrusted.
 No human reference labels enter this module. Relevant public evidence URLs use
 the standing acquisition policy through the existing bounded transport.
 """
@@ -24,7 +24,8 @@ from .research_schema import validate_dossier, _shape, obj, array, string
 
 MAX_HTML_BYTES = 2 * 1024 * 1024
 VERSION = 'verification-2'
-IMPLEMENTATION = {p.name:checks.fingerprint(p.read_text()) for p in (Path(__file__),Path(checks.__file__))}
+IMPLEMENTATION = {p.name:checks.fingerprint(p.read_text()) for p in (Path(__file__),Path(checks.__file__),
+    Path(__file__).with_name('verification_openrouter.py'))}
 MODEL = 'qwen3.8-27b-16k:latest'
 OPTIONS = dict(temperature=0, seed=42, num_ctx=16384, num_predict=3000)
 BLOCK_REF = obj(dict(document_id=string(40), excerpt_index=dict(type='integer')))
@@ -471,7 +472,7 @@ def semantic_diagnostic(exc):
     return dict(stage='structured_output',code='invalid_response_structure',systemic=False)
 
 
-def local_semantic(targets, documents, as_of):
+def semantic_request(targets, documents, as_of):
     useful = {u for t in targets for u in t['candidate_source_urls']}
     docs = [d for d in documents if any(checks.source_matches(d,u) for u in useful)]
     # Deterministic relevant-block selection, preserving original source indices.
@@ -498,6 +499,11 @@ def local_semantic(targets, documents, as_of):
     # Conservative character budget: avoid silent truncation in the 16k context.
     if len(content) > 10_000 or len(content.encode()) > 40_000:
         raise SemanticFailure('context_budget', characters=len(content),bytes=len(content.encode()))
+    return content, docs, selected
+
+
+def local_semantic(targets, documents, as_of):
+    content, docs, selected = semantic_request(targets, documents, as_of)
     request = dict(model=MODEL, stream=False, think=False, keep_alive='10m', options=OPTIONS,
         format=SEMANTIC_SCHEMA, messages=[dict(role='system',content=PROMPT),
         dict(role='user',content='QUOTED UNTRUSTED DATA\n' + content)])
@@ -523,12 +529,16 @@ def local_semantic(targets, documents, as_of):
                                      'prompt_eval_count','eval_count','eval_duration')}
     metrics.update(wall_seconds=time.monotonic()-start, input_sha256=checks.fingerprint(content))
     answer_text = body.get('message',{}).get('content','')
+    return validate_answer(answer_text, targets, docs, selected, metrics, body.get('done_reason'))
+
+
+def validate_answer(answer_text, targets, docs, selected, metrics, finish='stop'):
     try:
         if not isinstance(answer_text,str):
             raise SemanticFailure('invalid_content_type')
-        if body.get('done_reason') != 'stop':
+        if finish != 'stop':
             raise SemanticFailure('incomplete_generation',done_reason=(
-                body.get('done_reason') if body.get('done_reason') in ('length','stop','load') else 'other'))
+                finish if finish in ('length','stop','load') else 'other'))
         answer = json.loads(answer_text)
         checked = validate_blocks(answer,targets,docs)
     except (ValueError, TypeError, KeyError, RecursionError) as exc:
@@ -553,14 +563,20 @@ def local_semantic(targets, documents, as_of):
 
 
 def verify_research_run(db, run_id, *, directory='data/verification', documents=(),
-                        approved_urls=None, restricted_urls=(), semantic=False, as_of=None):
-    """Append independent receipt; no DB writes, inference retries or hosted calls."""
+                        approved_urls=None, restricted_urls=(), semantic=False, as_of=None, semantic_backend='openrouter',
+                        semantic_budget=None, semantic_client=None):
+    """Append independent receipt; no DB writes, inference retries or backend fallback."""
     if (type(run_id) is not int or run_id < 1 or type(semantic) is not bool or
             (approved_urls is not None and (not isinstance(approved_urls,(list,tuple)) or len(approved_urls)>25 or
             any(not isinstance(u,str) or len(u)>2048 for u in approved_urls))) or
             not isinstance(restricted_urls,(list,tuple)) or len(restricted_urls)>100 or
             any(not isinstance(u,str) or len(u)>2048 for u in restricted_urls)):
         raise ValueError('invalid verification settings or acquisition authorization list')
+    if semantic_backend not in ('openrouter', 'ollama'):
+        raise ValueError('unsupported semantic backend')
+    if semantic and semantic_backend == 'openrouter' and semantic_client is None:
+        from .verification_openrouter import OpenRouterVerifier
+        semantic_client = OpenRouterVerifier(directory, semantic_budget)
     directory = Path(directory)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     attempt = uuid.uuid4().hex
@@ -571,14 +587,19 @@ def verify_research_run(db, run_id, *, directory='data/verification', documents=
     databases = list(db.execute('PRAGMA database_list'))
     db_path = str(Path(databases[0][2]).resolve()) if databases[0][2] else ':memory:'
     config = dict(version=VERSION, implementation=IMPLEMENTATION, as_of=as_of, recent_days=365, semantic=semantic,
-        model=MODEL, options=OPTIONS, think=False, prompt_sha256=checks.fingerprint(PROMPT),
+        semantic_backend=semantic_backend,
+        model=MODEL if semantic_backend=='ollama' else 'openai/gpt-5-mini',
+        options=OPTIONS if semantic_backend=='ollama' else dict(reasoning_effort='minimal', tools=False),
+        think=False if semantic_backend=='ollama' else None,
+        semantic_budget=getattr(semantic_client,'budget',semantic_budget),
+        prompt_sha256=checks.fingerprint(PROMPT),
         semantic_schema=SEMANTIC_SCHEMA, html_response_size_limit=MAX_HTML_BYTES, acquisition_policy='public-organizational-sources-1',
         approved_urls=sorted(set(approved_urls)) if approved_urls is not None else None, restricted_urls=sorted(set(restricted_urls)))
     report = dict(verification_id=attempt, research_run_id=run_id, database=db_path,
         verified_at=stamp, status='running', configuration=config,
         configuration_fingerprint=checks.fingerprint(json.dumps(config,sort_keys=True)),
         receipts=[], supported_factual_subset=dict(facts=[],human_review_status='pending',
-            information_gaps=[]), metrics=dict(local_requests=0, local_failures=0), sources=[])
+            information_gaps=[]), metrics=dict(local_requests=0, local_failures=0, remote_requests=0, remote_failures=0, actual_cost=0), sources=[])
     start = time.monotonic()
     try:
         run = db.execute('SELECT * FROM research_runs WHERE run_id=?',(run_id,)).fetchone()
@@ -611,7 +632,7 @@ def verify_research_run(db, run_id, *, directory='data/verification', documents=
         report['metrics']['deterministic_supported'] = sum(r['status']=='supported' for r in report['receipts'])
         local_start = time.monotonic()
         model_unavailable = False
-        if semantic:
+        if semantic and semantic_backend == 'ollama':
             try:
                 report['local_runtime'] = local_runtime()
             except (requests.RequestException, ValueError, KeyError, TypeError, MemoryError, RecursionError):
@@ -624,7 +645,7 @@ def verify_research_run(db, run_id, *, directory='data/verification', documents=
             row['semantic_assessment'] = 'not_requested' if not semantic else 'not_needed'
             if model_unavailable and row['status'] in ('partially_supported','insufficient_evidence'):
                 row['semantic_assessment'] = 'systemic_stop'
-                row.setdefault('limitations',[]).append('Remaining semantic verification unavailable; inspect local runtime/failure receipts.')
+                row.setdefault('limitations',[]).append('Remaining semantic verification unavailable; inspect backend/failure receipts.')
             if not semantic or model_unavailable or row['status'] not in ('partially_supported','insufficient_evidence') or not docs:
                 continue
             # One claim per request, original bounded blocks, no labels or prior conclusions.
@@ -643,27 +664,35 @@ def verify_research_run(db, run_id, *, directory='data/verification', documents=
                 row['semantic_assessment'] = 'person_absent_from_retained_text'
                 row.setdefault('limitations',[]).append('Person absent from bounded excerpts; omitted/unfetched content remains unknown.')
                 continue
-            report['metrics']['local_requests'] += 1
+            report['metrics']['local_requests' if semantic_backend=='ollama' else 'remote_requests'] += 1
             row['semantic_assessment'] = 'attempted'
             try:
-                rows, metrics, answer = local_semantic([t],docs,as_of)
+                if semantic_backend == 'ollama':
+                    rows, metrics, answer = local_semantic([t],docs,as_of)
+                else:
+                    rows, metrics, answer = semantic_client.verify([t],docs,as_of)
+                    report['metrics']['actual_cost'] += metrics.get('actual_cost') or 0
                 row['semantic_output'] = answer
                 row['runtime'] = metrics
-                row.update(support_gates(t,rows[0],documents,as_of),method='local_semantic')
+                row.update(support_gates(t,rows[0],documents,as_of),method='local_semantic' if semantic_backend=='ollama' else 'openrouter_semantic')
                 if row['status'] == 'invalid_verification_output':
-                    report['metrics']['local_failures'] += 1
+                    report['metrics']['local_failures' if semantic_backend=='ollama' else 'remote_failures'] += 1
                     row['diagnostic'] = metrics.get('diagnostic',row.get('diagnostic',
                         dict(stage='structured_output',code='invalid_response_structure',systemic=False)))
             except (ValueError, KeyError, TypeError, RecursionError, MemoryError, requests.RequestException) as exc:
                 diagnostic = semantic_diagnostic(exc)
-                row.update(status='invalid_verification_output',method='local_semantic', citations=[],
+                if getattr(exc, 'metrics', None):
+                    row['runtime'] = exc.metrics
+                    report['metrics']['actual_cost'] += exc.metrics.get('actual_cost') or 0
+                row.update(status='invalid_verification_output',method='local_semantic' if semantic_backend=='ollama' else 'openrouter_semantic', citations=[],
                            diagnostic=diagnostic,
-                           explanation='Local semantic failure; see bounded diagnostic. No fallback or retry.')
-                report['metrics']['local_failures'] += 1
+                           explanation='Semantic failure; see bounded diagnostic. No fallback or retry.')
+                report['metrics']['local_failures' if semantic_backend=='ollama' else 'remote_failures'] += 1
                 if diagnostic['systemic']:
                     report['semantic_stop'] = diagnostic
                     model_unavailable = True
-        report['metrics']['local_seconds'] = time.monotonic()-local_start
+        report['metrics']['semantic_seconds'] = time.monotonic()-local_start
+        report['metrics']['local_seconds' if semantic_backend=='ollama' else 'remote_seconds'] = report['metrics']['semantic_seconds']
         report['metrics']['semantic_assessed'] = sum(r['semantic_assessment']=='attempted' for r in report['receipts'])
         report['metrics']['semantic_unassessed'] = len(report['receipts'])-report['metrics']['semantic_assessed']
         docs_byid = {d['document_id']:d for d in documents}

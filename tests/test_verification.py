@@ -185,7 +185,7 @@ def test_local_failure_and_partial_never_enter_subset(db,tmp_path,monkeypatch):
     monkeypatch.setattr(v,'local_runtime',lambda:dict(name=v.MODEL,digest='synthetic'))
     local=Mock(side_effect=v.requests.ConnectionError('unavailable'))
     monkeypatch.setattr(v,'local_semantic',local)
-    r=v.verify_research_run(db,run,directory=tmp_path,documents=[doc],semantic=True)
+    r=v.verify_research_run(db,run,directory=tmp_path,documents=[doc],semantic=True,semantic_backend='ollama')
     assert r['metrics']['local_failures']==1 and local.call_count==1
     assert not r['supported_factual_subset']['facts']
     assert any(x['status']=='invalid_verification_output' for x in r['receipts'])
@@ -212,7 +212,7 @@ def test_unavailable_installed_model_never_falls_back(db,tmp_path,monkeypatch):
     oid=authorized(db);run=execute(db,oid,'business_paid',SETTINGS,backend=fake())['run_id']
     monkeypatch.setattr(v,'local_runtime',Mock(side_effect=ValueError('missing')))
     infer=Mock(side_effect=AssertionError('must not infer'));monkeypatch.setattr(v,'local_semantic',infer)
-    r=v.verify_research_run(db,run,directory=tmp_path,documents=[source(url='https://example.org/team')],semantic=True)
+    r=v.verify_research_run(db,run,directory=tmp_path,documents=[source(url='https://example.org/team')],semantic=True,semantic_backend='ollama')
     assert r['local_runtime']['unavailable'] and infer.call_count==0
     assert r['metrics']['local_requests']==0
 

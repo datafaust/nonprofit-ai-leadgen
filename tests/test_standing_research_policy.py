@@ -164,7 +164,7 @@ def test_local_verification_without_grant_keeps_human_review_pending(db, tmp_pat
         explanation='Synthetic local assessment.', limitations=[])], {}, ''))
     monkeypatch.setattr(v, 'local_semantic', local)
     report = v.verify_research_run(db, run, directory=tmp_path,
-        documents=[source('Public site navigation.', url='https://example.org/team')], semantic=True)
+        documents=[source('Public site navigation.', url='https://example.org/team')], semantic=True, semantic_backend='ollama')
     assert local.call_count > 0
     assert report['metrics']['local_requests'] == local.call_count
     assert report['supported_factual_subset']['human_review_status'] == 'pending'

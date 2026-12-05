@@ -1,3 +1,32 @@
+## M3.1d.3 — OpenRouter semantic verification (complete)
+
+Semantic verification selects OpenRouter (default, `openai/gpt-5-mini`, minimal
+supported reasoning) or retained Ollama. Small adapter reuses existing transport,
+authentication, OpenAI-only routing/privacy and actual-usage accounting. Tools,
+plugins, retries and backend fallback disabled. Prompt, claim/block selection,
+schema, IDs, deterministic checks and publication gates unchanged. Public claims
+and bounded public-source excerpts authorized in AGENTS.md; notes remain excluded.
+Local append-only reservations/accounting preserve cumulative ceilings and stop on
+uncertain/incomplete/overrun/interrupted requests. No dependencies or deployment.
+
+Runs 10/11 complete against exact final 656-block snapshots, no new research or
+acquisition: 77/88 semantically assessed, 11 absent-person gaps; 50 supported,
+24 partial, 14 insufficient, zero invalid/failures. Every accepted claim audited:
+45/50 supported as cited (90.0% observed source precision), five incomplete-component
+false acceptances. Separate reviewed subset retains 45 facts pending human review;
+original machine receipts/dossiers untouched. All 201 citations valid supplied IDs;
+valid identifiers do not ensure entailment. Commercial context improves (owner/CTO,
+ADP, TaxDome/QuickBooks, intake/payment/workflows), without established buying needs,
+contact acceptance or outreach readiness. Diverse evaluation can proceed with human
+review; autonomous semantic reliability and cross-sector generalization unproven.
+
+Actual cost $0.05605425; 55,233 input / 21,123 output tokens, 329.319 s total.
+Remaining allowance $1.28558020; $0.19394575 of experiment ceiling unused.
+All 745 prior data hashes unchanged. Full 579 tests pass; compatibility, lock,
+whitespace and unchanged-contract checks pass. Existing user changes preserved;
+scoped commit/push on existing branch, PR #7 open/unmerged. No operational writes.
+See [complete measurements, source audit and security review](docs/M3.1d.3.md).
+
 ## M3.1d.2b — Text selection and semantic isolation (implemented; evaluation blocked)
 
 Verification removes menu/hidden boilerplate and selects across the full page, retaining
