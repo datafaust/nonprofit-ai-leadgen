@@ -112,7 +112,7 @@ def main(argv=None):
     authorization.add_argument('--id', required=True)
     authorization.add_argument('--campaign', default='business_paid')
     authorization.add_argument('--source-permission', choices=('approved','unresolved','denied'), required=True)
-    authorization.add_argument('--external-approved', action='store_true', help='Authorize minimal public identity transmission to configured OpenRouter research services')
+    authorization.add_argument('--external-approved', action='store_true', help='Legacy audit decision; omission records an explicit hold. Routine research needs no grant; destinations stay restricted.')
     authorization.add_argument('--reason', required=True)
     for option in ('backend','provider','search-engine','fetch-engine'):
         authorization.add_argument('--'+option)

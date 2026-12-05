@@ -107,16 +107,17 @@ def test_input_minimization_and_authorization(db):
     assert set(prepare_input(db,oid)) <= {'name','website','category','city','state','zip_code','organization_type','description'}
     assert 'Ignore all' not in json.dumps(prepare_input(db,oid))
     gate=check_authorization(db,oid,'business_paid')
-    assert gate['technical_eligibility']=='eligible' and set(gate['blockers'])=={'source_permission'}
+    assert gate['technical_eligibility']=='eligible' and gate['allowed']
+    assert gate['source_permission']=='unresolved'
     backend=fake()
-    assert execute(db,oid,'business_paid',SETTINGS,backend=backend)['status']=='blocked'
-    backend.research.assert_not_called()
+    assert execute(db,oid,'business_paid',SETTINGS,backend=backend)['status']=='completed'
+    backend.research.assert_called_once()
     authorize(db,oid,'business_paid','unresolved',True,'Unresolved source use')
-    assert not check_authorization(db,oid,'business_paid')['allowed']
+    assert check_authorization(db,oid,'business_paid')['allowed']
     authorize(db,oid,'business_paid','approved',True,'Synthetic permission reviewed')
     assert check_authorization(db,oid,'business_paid')['allowed']
     db.execute("UPDATE organizations SET name='Changed identity' WHERE organization_id=?",(oid,));db.commit()
-    assert 'source_permission' in check_authorization(db,oid,'business_paid')['blockers']
+    assert check_authorization(db,oid,'business_paid')['allowed']
 
 
 @pytest.mark.parametrize('gate', ['suppression','manual','identity','prior','workflow','source_denied'])
@@ -386,7 +387,7 @@ def test_authorization_revocation_and_source_revision(db):
     assert not check_authorization(db,oid,'business_paid')['allowed']
     authorize(db,oid,'business_paid','approved',True,'Explicitly reapprove source reviewed')
     db.execute("UPDATE source_records SET extracted_at='2026-12-05' WHERE organization_id=?",(oid,));db.commit()
-    assert 'source_permission' in check_authorization(db,oid,'business_paid')['blockers']
+    assert check_authorization(db,oid,'business_paid')['allowed']
 
 
 def test_unknown_and_over_budget_outcomes_stop_without_retries(db):
@@ -445,11 +446,12 @@ def test_contact_validation_reuses_strict_canonical_syntax(email):
     with pytest.raises(ValueError): validate_dossier(d,CITATIONS)
 
 
-def test_batch_preview_reports_unresolved_authorization_without_network(db):
+def test_batch_preview_reports_informational_permission_without_network(db):
     add(db,website='https://example.org');db.commit();backend=fake()
     preview=run_batch(db,'business_paid',SETTINGS,preview=True,backend=backend)
     assert preview[0]['settings']['model']==SETTINGS.model
-    assert 'source_permission' in preview[0]['authorization']['blockers']
+    assert preview[0]['authorization']['allowed']
+    assert preview[0]['authorization']['source_permission']=='unresolved'
     backend.research.assert_not_called()
 
 

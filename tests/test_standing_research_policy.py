@@ -18,12 +18,17 @@ def approve_dataset(monkeypatch, db):
     return config
 
 
-def test_dataset_approval_covers_multiple_records_without_grants(db, monkeypatch):
+@pytest.mark.parametrize('permission', ['unresolved', 'approved', 'missing'])
+def test_imported_dataset_covers_multiple_records_without_grants(db, monkeypatch, permission):
     for i in range(2):
         add(db, website='https://example.org', street_address=f'{i} Example St',
             description='Public organizational description')
     db.commit()
-    approve_dataset(monkeypatch, db)
+    config = approve_dataset(monkeypatch, db)
+    if permission == 'missing':
+        config['source_permissions'].pop('yelp')
+    else:
+        config['source_permissions']['yelp'] = permission
     backend = fake()
     reports = r.run_batch(db, 'business_paid', SETTINGS, limit=2, backend=backend)
     assert [x['status'] for x in reports] == ['completed', 'completed']
@@ -95,7 +100,6 @@ def test_standing_acquisition_rejects_unsafe_urls(monkeypatch, url):
 def test_standing_batch_still_reserves_before_each_request(db, monkeypatch):
     for i in range(2): add(db, website='https://example.org', street_address=f'{i} Example St')
     db.commit()
-    approve_dataset(monkeypatch, db)
     backend = fake(cost=.10)
     reports = r.run_batch(db, 'business_paid', replace(SETTINGS,batch_budget=.25), limit=2, backend=backend)
     assert reports[-1]['status'] == 'budget_stopped' and backend.research.call_count == 1
@@ -146,3 +150,23 @@ def test_restricted_provider_evidence_is_not_accepted(db):
     assert r.history(db)[0]['error_code'] == 'restricted_research_source'
     assert r.history(db)[0]['dossier_json'] is None
     assert db.execute('select count(*) from contacts').fetchone()[0] == 0
+
+
+def test_local_verification_without_grant_keeps_human_review_pending(db, tmp_path, monkeypatch):
+    from test_evidence_verification import source
+    oid = add(db, website='https://example.org')
+    db.commit()
+    run = r.execute(db, oid, 'business_paid', SETTINGS, backend=fake())['run_id']
+    before = list(db.iterdump())
+    monkeypatch.setattr(v, 'local_runtime', lambda: dict(name=v.MODEL, digest='synthetic'))
+    local = Mock(side_effect=lambda targets, docs, as_of: ([dict(
+        claim_id=targets[0]['claim_id'], status='insufficient_evidence', citations=[],
+        explanation='Synthetic local assessment.', limitations=[])], {}, ''))
+    monkeypatch.setattr(v, 'local_semantic', local)
+    report = v.verify_research_run(db, run, directory=tmp_path,
+        documents=[source('Public site navigation.', url='https://example.org/team')], semantic=True)
+    assert local.call_count > 0
+    assert report['metrics']['local_requests'] == local.call_count
+    assert report['supported_factual_subset']['human_review_status'] == 'pending'
+    assert list(db.iterdump()) == before
+    assert db.execute('select count(*) from research_authorizations').fetchone()[0] == 0

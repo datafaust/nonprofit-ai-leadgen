@@ -112,23 +112,21 @@ def _gate(db, organization_id, campaign, result, settings=None, public_input=Non
     grant = db.execute('SELECT * FROM research_authorizations WHERE organization_id=? AND campaign_id=? ORDER BY authorization_id DESC LIMIT 1', (organization_id,campaign)).fetchone()
     permission = result['source_permission'] if result else 'unresolved'
     # Historical explicit organization denials remain holds. Positive grants are no
-    # longer required; a current historical source review can still establish reuse.
+    # longer required; unresolved dataset permissions are informational.
     if grant and grant['source_permission'] == 'denied':
         blockers.append('source_permission')
     if grant and not grant['external_authorized']:
         blockers.append('operator_authorization')
-    reviewed = bool(public_input is None and grant and grant['source_permission'] == 'approved'
-        and grant['input_fingerprint'] == input_fingerprint(db,organization_id))
     if public_input is not None:
         prepare_input(db, organization_id, public_input)
         permission = 'independently_sourced_public'
-    elif permission != 'approved' and not (reviewed and permission != 'denied'):
+    elif permission == 'denied':
         blockers.append('source_permission')
     if destinations(settings or ResearchSettings()) != STANDING_DESTINATIONS:
         blockers.append('destination_authorization')
     return dict(allowed=not blockers, blockers=blockers, technical_eligibility=result['eligibility'] if result else 'not_enrolled',
         source_permission=permission, operator_authorized=not bool(grant and not grant['external_authorized']),
-        policy='public-organizational-research-1',
+        policy='public-organizational-research-2',
         authorization_id=grant['authorization_id'] if grant else None)
 
 

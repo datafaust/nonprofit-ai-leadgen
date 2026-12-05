@@ -1,3 +1,36 @@
+## M3.1d.1 — Permanent organizational research authorization (complete)
+
+Routine public research/verification of existing and future imported organizations is
+preauthorized, including bounded unattended bulk/future scheduled execution. Unknown or
+missing dataset permissions are informational; licensing assessment belongs to the owner.
+The shared runtime gate no longer requires affirmative source grants or fingerprint refresh.
+Explicit source/organization denials, exclusions, eligibility/contact/identity holds,
+privacy/destination/field limits, bounded URL acquisition, local verification, spending
+reservations/stops, structured validation and human contact/outreach approval remain.
+Historical grants remain audit records; no schema, dependency, scheduler or deployment.
+
+Frozen ten-record evaluation resumed in an isolated copy: six unattempted records were
+eligible despite unresolved imports; three earlier identity/site holds and Run 9 no-retry
+remain. Runs 10/11 completed; Run 12 stopped the sequence on name mismatch. Three remaining
+ready records were not attempted. Verification considered eight URLs without approval:
+seven unavailable and one robots restriction; all 88 claims source-unavailable, zero
+supported facts or local inference requests. Ollama runtime available; no source blocks.
+No canonical contacts, preferences or outreach approved. No factual precision/readiness
+conclusion. New actual cost $0.13612075; prior $0.07813730 carried forward; cumulative
+$0.21425805, remaining $1.34163445 of original $1.55589250; reservation $0.25, no retries.
+
+Focused 182/full 524 tests pass; dependency compatibility, lock and whitespace checks pass.
+All 673 original data-file hashes and all original rows across 21 tables unchanged; only
+Runs 10–12 added in the isolated copy; integrity/FK pass. Operational DB and user edits
+preserved. Scoped commit/push on existing feature branch; PR #7 stays open/unmerged.
+See [policy, evaluation, preservation and security review](docs/M3.1d.1.md). Local artifacts
+remain ignored under data/validation/m321/. No automatic retry or operational deployment.
+
+> M3.1d.1 policy supersedes historical authorization blockers below: routine public
+> research/verification is preauthorized; unknown imported permissions are informational.
+> Explicit denials and all eligibility, privacy, security, spending and outreach controls
+> remain. Historical milestone outcomes and costs are retained. See docs/M3.1d.1.md.
+
 ## M3.1d.0 — Simplify research authorization (complete; evaluation stopped safely)
 
 Owner standing policy permits the eight public organization fields to OpenRouter,

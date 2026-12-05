@@ -1,3 +1,10 @@
+> Current policy: M3.1d.1 supersedes historical authorization instructions in milestone reports.
+> Routine bounded public organizational research/verification, including bulk and future
+> scheduled execution, is preauthorized. Unknown imported permissions are informational;
+> licensing assessment is the owner's separate responsibility. Explicit restrictions and
+> all security, privacy, spending, eligibility and human outreach controls remain.
+> See [M3.1d.1](docs/M3.1d.1.md).
+
 # QTB local business lead foundation
 
 The existing nonprofit application now supports local private-business and curated tracker imports, canonical contacts, campaigns, and preserved outreach history. The operational database remains `data/nonprofits.db`. M1 is deployed locally. M1.1 and M2 are merged. Operational M2 deployment remains pending; the canonical database is schema 2.
@@ -233,17 +240,18 @@ organization type and public description to OpenRouter, the explicitly configure
 model provider and hosted search/fetch executors. Notes, outreach history, unrelated
 contacts and Census context remain local. Preview the actual fields first. The owner’s standing authorization covers these public fields for OpenRouter, OpenAI
 inference and Exa search/fetch. No per-organization external grant is required. Dataset
-reuse permissions remain separate: use the existing versioned `source_permissions`
-configuration for source-level decisions, preserving unresolved/denied states. See
-[M3.1d.0 policy and evaluation](docs/M3.1d.0.md).
+licensing assessments are managed separately by the owner. Unknown or unresolved
+`source_permissions` do not block research; explicit denied sources remain blocked.
+No recurring source-permission or individual approval is required. See
+[M3.1d.1 policy and evaluation](docs/M3.1d.1.md).
 
 ```bash
 # Use an isolated, explicitly migrated database; do not develop on data/nonprofits.db.
 # Set OPENROUTER_API_KEY in the project-root .env or your shell/secret manager.
 export OPENROUTER_MODEL=openai/gpt-4.1-mini
 uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research --id ORGANIZATION_ID --preview
-# Approved dataset public fields need no individual grant.
-# For restricted/unresolved imports, use independently sourced facts:
+# Imported public identity fields need no individual grant, including unknown permissions.
+# For explicitly restricted imported fields, use independently sourced facts:
 # add --public-input /path/to/local-public-input.json (format below).
 uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research --id ORGANIZATION_ID --budget 0.25 --request-budget 0.25
 uv run nonprofit-leadgen --db data/validation/REPLACE/isolated.db research-history --id ORGANIZATION_ID
@@ -269,9 +277,9 @@ costs, the isolated successful run and remaining factual-review limitations.
 
 Research defaults to one organization, maximum ten per batch. A campaign batch uses
 `research --campaign business_paid --limit 3 --budget 0.75 --request-budget 0.25`.
-It selects currently eligible candidates with permitted source data and skips prior
+It selects currently eligible candidates without explicit source denials and skips prior
 research history. `--force` creates a new run after operator review; it cannot bypass
-permissions, approved provider/executor destinations, suppression, prior-contact holds or an active run. Historical grants cannot authorize destinations outside the standing policy. For an abandoned
+explicit restrictions, approved provider/executor destinations, suppression, prior-contact holds or an active run. Historical grants cannot authorize destinations outside the standing policy. For an abandoned
 request, inspect billing, stop the original process and use `research-status
 --recover-run RUN_ID`; recovery never retries the request. Limits are configurable;
 unknown costs/errors stop the batch, and local reservations cannot cap an in-flight
