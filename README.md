@@ -191,6 +191,14 @@ or automatic escalation. See [the reasoning evaluation](docs/M3.1b.4.md).
 
 ## M3: controlled organization research
 
+M3.1c.1 evaluates separate evidence verification without changing the research
+pipeline. The standalone `scripts/evaluate_verification.py` reads retained local
+artifacts; its optional `--local` step uses only installed loopback Ollama, with no
+tools or hosted requests. Outputs contain source excerpts and professional contact
+details and must stay ignored/local. Existing output files are never overwritten.
+See [the feasibility report](docs/M3.1c.1.md) for inputs, results, limitations and
+human review requirements. This is an experiment, not a production acceptance step.
+
 [The M3 report](docs/M3.md) describes architecture, official OpenRouter references,
 limits, validation and deployment. M3 adds schema 5, structured evidence dossiers,
 research history and optional OpenRouter research. It adds one runtime dependency, `python-dotenv`, for local configuration. All

@@ -1,3 +1,37 @@
+## M3.1c.1 — Targeted evidence verification feasibility (complete)
+
+Read-only Runs 6/8 experiment separates original claims, allowlisted retained source
+excerpts and withheld reviewer labels. Two standalone scripts and synthetic tests;
+production backend/dossier schema unchanged, no migration or new research. Assessed
+60 historical material claims, four identity/service supplements and 19 coverage
+assertions against 28 retained source records (21 URLs, 183 excerpts). Deterministic
+checks support 25/60 material claims, detect one wrong-person bio, three coverage
+URL mismatches and four stale items; 34 unresolved organizational targets assessed
+by existing local Ollama model in nine bounded requests, no tools or hosted calls.
+
+Eight supported model results fail exact quote/source validation; an undated law
+claim incorrectly accepted as recent is blocked by the combined date gate. Offline
+per-claim validation replay preserves valid batch neighbors without repeat inference.
+Combined source support: 47/60 historical claims, provisional precision 47/47 and
+recall 47/53. Stricter source-scope audit downgrades one compound headquarters/address
+claim: precision 46/47 (97.9%); retained sources/old labels are not infallible truth.
+Separate commercially prioritized factual subsets include explicitly labeled human
+source recovery, original-source limitations and a separately verified correct bio
+association. Original dossiers/contacts/preferences remain unchanged. No opportunities
+or outreach generated; active review time unknown. Not automatic acceptance ready.
+
+Local requests 182.951 s including 39.942 s load, 81,939 prompt / 7,487 output tokens;
+paid cost $0.00, remaining hosted allowance $1.55589250. All 519 pre-existing
+fingerprinted files unchanged, including isolated schema-6 DB/Runs 1–8, operational
+DB, both imports and prior artifacts. Integrity/FK and network-forbidden replay/viewer
+checks pass. Baseline 428 tests; new focused 29; full regression 457 pass. Dependency
+compatibility/lock and whitespace pass; no advisory scan or deployment. User edits
+preserved outside this commit. Local excerpts/results/subsets stay ignored under
+data/validation/m318/. See [evaluation and security review](docs/M3.1c.1.md).
+Recommend M3.1c.2: small separate verification receipts, preserved source blocks,
+explicit gates and diverse held-out evaluation before production integration.
+Existing feature branch/PR #7 stays open/unmerged; scoped changes committed/pushed.
+
 ## M3.1b.5 — balanced research and low reasoning evaluation (complete)
 
 One authorized Run 8 completed with GPT-5.4 Mini/prompt v3/schema 1, explicit low
