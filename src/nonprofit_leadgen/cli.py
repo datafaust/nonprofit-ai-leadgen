@@ -122,8 +122,34 @@ def main(argv=None):
     for command in ('research-prefer','research-accept-contacts','research-diagnostics','research-revalidate'):
         rp = sub.add_parser(command)
         rp.add_argument('--run', required=True, type=int)
+    for command in ('research-verify', 'research-verification-history'):
+        vp = sub.add_parser(command, help='Explicit local verification receipts; no database writes')
+        vp.add_argument('--run', type=int, required=True)
+        vp.add_argument('--directory', default='data/verification')
+        if command == 'research-verify':
+            vp.add_argument('--sources', help='Retained source document JSON; no review labels')
+            vp.add_argument('--approved-urls', help='JSON list of exact URLs authorized for bounded acquisition')
+            vp.add_argument('--local-semantic', action='store_true', help='Use installed local Ollama model; no hosted fallback')
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
+    if args.command in ('research-verify', 'research-verification-history'):
+        from .verification import verify_research_run, verification_history, load_json
+        try:
+            with read_only(args.db) as db:
+                if args.command == 'research-verify':
+                    urls = load_json(args.approved_urls) if args.approved_urls else []
+                    if not isinstance(urls, list) or len(urls) > 25 or any(not isinstance(u,str) for u in urls):
+                        raise ValueError('approved URLs must be a list of at most 25 exact source URLs')
+                    report = verify_research_run(db, args.run, directory=args.directory,
+                        documents=load_json(args.sources) if args.sources else [], approved_urls=urls,
+                        semantic=args.local_semantic)
+                    print(json.dumps({k:report[k] for k in ('verification_id','research_run_id','status','receipt_path','metrics')}))
+                    return 1 if report['status']=='failed' else 0
+                report = verification_history(db,args.run,args.directory)
+                print(json.dumps(report,ensure_ascii=True))
+                return 0
+        except (ValueError, OSError, KeyError):
+            parser.error('Verification input or receipt store unavailable; inspect local files.')
     if args.command in ('research','research-authorize','research-status','research-history','research-prefer','research-accept-contacts','research-diagnostics','research-revalidate'):
         import os
         from .research import ResearchSettings, authorize, run_batch, history, recover, select_preferred, accept_contacts

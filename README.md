@@ -303,3 +303,29 @@ Diagnostics additionally retain bounded item metadata (at most 100 output items 
 80-character labels) and Chat finish reasons. Chat summaries describe the normalized
 final choice, not a hidden server-tool transcript. Tool arguments/results and unrestricted
 response envelopes remain excluded.
+
+
+### Explicit local research verification
+
+Verification is separate from original research and human approval. It writes UUID
+JSON receipts under ignored `data/verification/`, with source blocks, outcomes,
+configuration and a separate supported factual subset. It never writes SQLite,
+selects a preferred dossier or accepts a contact. Keep receipts local; inspect every
+material claim before using it downstream. See [M3.1c.2](docs/M3.1c.2.md) for evaluation,
+limitations, source authorization and isolated operator instructions.
+
+```bash
+uv run nonprofit-leadgen --db data/validation/m319/isolated.db research-verify \
+  --run 6 --sources data/validation/m318/sources.json \
+  --directory data/validation/m319/operator-offline
+uv run nonprofit-leadgen --db data/validation/m319/isolated.db research-verification-history \
+  --run 6 --directory data/validation/m319/operator-offline
+```
+
+Default execution uses retained sources only, with no network or model calls.
+`--local-semantic` explicitly enables the installed `qwen3.8-27b-16k:latest` model
+at loopback Ollama; it never downloads or switches models. Optional `--approved-urls`
+accepts a JSON list of at most 25 exact, operator-reviewed permitted source URLs for
+the existing bounded robots-aware acquisition transport. Candidate model URLs are
+not authorization. No hosted verification, automatic research hook or scheduler is
+included. No new environment variable is required.

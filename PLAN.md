@@ -1,3 +1,55 @@
+## M3.1c.2 — Minimal verification integration (Phase A complete; Phase B authorization-blocked)
+
+Explicit read-only `research-verify` / `research-verification-history` reuse the
+M3.1c.1 checks and existing bounded acquisition transport. Separate exclusive UUID
+JSON receipts preserve original claims, blocks/hashes, configuration/runtime, statuses,
+limitations and human-review-pending factual subsets. No schema migration, canonical
+promotion, preference selection, hosted verification, dependency or deployment.
+Stable block citations reject foreign/unsupplied references; exact publication/contact,
+material-qualifier and deterministic date gates remain conservative. Original research
+and reviewer references stay separate. Acquisition requires exact operator-approved
+URLs and existing restrictions; retained sources are reused without fetching.
+
+Retained Runs 6/8: 77 targeted claims; historical material population 60/60 evaluated,
+25/60 deterministic and 45/60 combined supported. Against the new unblinded receipt-
+scope audit, material precision 43/45 (95.6%), recall 43/48 (89.6%); three full-inventory
+false supports are individually documented, including one supplemental service claim.
+All three stay in original automatic receipts and are held out of separate agent-audited
+subsets (31/24 facts). Zero invalid block results among 45 local assessments does not
+prove entailment. Five inappropriate recent claims remain unaccepted; one in-window
+publication survives. Original contact precision 3/3, correct-candidate coverage 3/4,
+wrong-person source detection 1/1; no canonical contact acceptance. Legacy replay still
+rejects all eight invalid citations and vetoes the address modifier and undated recentness.
+All 77 outcomes/citations reproduce through final code with networking forbidden.
+
+45 actual local requests: 241.615 s including 36.266 s load; 65,423 input / 11,843 output
+tokens, $0.00 hosted cost, allowance unchanged at $1.55589250. Source reuse only; no
+fresh acquisition latency or independent human-review timing. Provisional serial capacity
+about 30 similar verification jobs/hour before acquisition/review/budget constraints;
+no unattended readiness or generalization established.
+
+Frozen local ten-record Queens cohort: 2 nonprofit, 2 accounting, 2 insurance, 2 law,
+1 veterinary, 1 construction; exact categories and seeded hash ordering after locality
+preference, exclusion ledger retained. Zero authorized: business import source permission
+unresolved, no organization-specific public-input/destination grants, nonprofits need
+campaign qualification, official-site/freshness/diversity review pending. No prospective
+research or verification executed. Fresh public pricing and serial reservation preflight
+retained; ten full $0.25 reservations exceed allowance. Do not research until the exact
+local cohort/source/input/destination permissions are resolved. Do not build analyst yet.
+
+Baseline 457 passed; 44 new synthetic production tests, focused 73/full 501 passed;
+dependency compatibility, lock and whitespace checks pass. No advisory scan. All 616
+pre-existing fingerprints unchanged; verified isolated schema-6 backup matches all rows
+across 21 tables, integrity/FK and network-forbidden replay/viewer checks pass. Operational
+DB, both imports, Runs 1–8, artifacts, grants, contacts, preferences and user edits remain
+unchanged. No migration/deployment. Only scoped code/tests/minimized docs committed;
+existing user PLAN/.gitignore/untracked report edits remain outside the commit.
+
+See [capability assessment, evaluation, cohort blockers, operator instructions,
+simplicity review and security review](docs/M3.1c.2.md). Full local receipts, supported
+subsets, source-scope audit, frozen cohort and preservation evidence stay ignored under
+`data/validation/m319/`. Existing feature branch/PR #7 stays open and unmerged.
+
 ## M3.1c.1 — Targeted evidence verification feasibility (complete)
 
 Read-only Runs 6/8 experiment separates original claims, allowlisted retained source
