@@ -450,3 +450,35 @@ Do not copy restricted imports into this document. Human source/identity review 
 necessary where ambiguous; no manual external-processing approval is needed. The
 legacy `research-authorize` command remains for historical source decisions and explicit
 holds; routine research does not require it. No schema migration or new service is needed.
+
+
+### Isolated M5 opportunity pilot
+
+The [M5 evaluation](docs/M5_OPPORTUNITY_PILOT.md) uses the four existing reviewed
+dossiers to produce unaccepted consulting hypotheses. Run
+`.venv/bin/python scripts/evaluate_opportunities.py --output data/validation/NEW_DIRECTORY`
+for offline preparation only. It rechecks retained identity/eligibility and original
+billing read-only; it does not research, accept contacts or draft messages.
+The completed hosted experiment used four serial OpenRouter/OpenAI GPT-5 Mini calls,
+no tools/retries and a $0.10 incremental ceiling. Its permanent dispatch checkpoint
+blocks another paid execution. No new environment settings are needed; existing
+`OPENROUTER_API_KEY` applies only to an explicitly executed hosted run.
+
+Only allowlisted reviewed public organizational claims/excerpts, restrictions and
+QTB delivery assumptions reach the existing provider. Provenance, private notes,
+full dossiers/databases and credentials remain local. Exact references and schema
+validation establish structure, not opportunity truth. Review the full generated
+outputs and separate evaluator findings before considering any future discovery.
+No CLI/viewer, operational data, schema or outreach flow is changed.
+
+
+### M6 draft-only evaluation
+
+The isolated M6 generator uses approved personal founder positioning, a 50–100-word
+target with no minimum and a 125-word maximum. Evidence and contact restrictions
+remain mandatory. Content-quality rejection with settled billing permits bounded
+unrelated continuation; financial, security and systemic failures retain stops.
+The Pace/Naz refinement evaluation is complete; its checkpoint prevents repeats.
+Neither generated draft is approved for outreach. No contact is accepted or message
+sent. See [results, accounting and limitations](docs/M6_OUTREACH_PILOT.md). Existing
+OpenRouter settings suffice; no dependencies or configuration were added.

@@ -89,8 +89,8 @@ def semantic_spend(directory, seen, intervals):
     if not known_cost(allowance) or not 0 < allowance <= .25:
         raise ValueError('invalid_semantic_allowance')
     total = 0.0
-    entries = [(load_json(path), load_json(settled[key])) for key, path in reserved.items()]
-    for intent, final in sorted(entries, key=lambda pair: timestamp(pair[0]['reserved_at'])):
+    entries = [(key, load_json(path), load_json(settled[key])) for key, path in reserved.items()]
+    for key, intent, final in sorted(entries, key=lambda item: timestamp(item[1]['reserved_at'])):
         m = final['metrics']
         if not isinstance(m, dict) or not isinstance(m.get('provider_completion'), dict):
             raise ValueError('invalid_semantic_metrics')
@@ -98,12 +98,18 @@ def semantic_spend(directory, seen, intervals):
         start, end = timestamp(intent['reserved_at']), timestamp(final['settled_at'])
         completion = m['provider_completion']
         binding = intent['input_sha256']
+        from .verification_openrouter import content_rejection
+        from .research_history import resolved_semantic
+        cleared = (final['stop'] is False and
+                   (final['diagnostic'] is None or content_rejection(final['diagnostic'])))
+        if not cleared:
+            cleared = resolved_semantic(directory, key, intent, final)
         if (not isinstance(binding, str) or not re.fullmatch('[a-f0-9]{64}', binding)
                 or m['input_sha256'] != binding or m['reservation'] != reservation
                 or m['cost_kind'] != 'actual' or type(m['retry_count']) is not int or m['retry_count'] != 0
                 or not completed_chat(completion)
                 or m.get('tool_calls') not in (None, 0) or m.get('search_calls') not in (None, 0)
-                or final['stop'] is not False or final['diagnostic'] is not None
+                or not cleared
                 or not known_cost(cost) or not known_cost(reservation) or reservation <= 0
                 or cost > reservation or not start <= end <= datetime.now(timezone.utc) or not known_cost(intent['spent_before'])
                 or abs(intent['spent_before'] - total) > 1e-9

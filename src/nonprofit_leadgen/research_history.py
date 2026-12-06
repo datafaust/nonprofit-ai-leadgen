@@ -101,3 +101,39 @@ def resolved_history(db, row, metrics):
         raise ValueError('unresolved_or_inconsistent_historical_review')
     billing_evidence(resolution['billing_evidence'], metrics)
     return True
+
+
+def resolved_semantic(directory, attempt, intent, final):
+    """Hash-bound content-only historical clearance; all financial checks still run.
+
+    Reuses the historical review/billing evidence contract. Never clears a journal
+    for reuse by the transport or promotes its rejected output.
+    """
+    from .research_continuation import timestamp
+    directory = Path(directory).resolve()
+    try:
+        record, _ = local_json(directory / 'historical-resolutions.json', 64_000)
+    except FileNotFoundError:
+        return False
+    if (record.get('version') != 1 or record.get('journal') != str(directory)
+            or not isinstance(record.get('attempts'), dict)):
+        raise ValueError('invalid_semantic_resolution_binding')
+    review = record['attempts'].get(attempt)
+    if review is None:
+        return False
+    if (not isinstance(review, dict) or final['stop'] is not True
+            or final['diagnostic'] != dict(stage='openrouter_semantic',
+                code='invalid_provider_response', systemic=True)
+            or review.get('intent_sha256') != digest(intent)
+            or review.get('settlement_sha256') != digest(final)
+            or review.get('disposition') != 'historical_dispatch_only'
+            or review.get('failure_class') != 'content_only'
+            or review.get('billing_settled') is not True
+            or review.get('systemic_security_review') != 'resolved'
+            or review.get('unresolved_concerns') != []
+            or any(not isinstance(review.get(k), str) or not 1 <= len(review[k].strip()) <= 4000
+                   for k in ('reviewer', 'billing_basis', 'concerns_and_resolution'))
+            or not timestamp(final['settled_at']) <= timestamp(review['reviewed_at']) <= datetime.now(timezone.utc)):
+        raise ValueError('unresolved_or_inconsistent_semantic_review')
+    billing_evidence(review['billing_evidence'], final['metrics'])
+    return True

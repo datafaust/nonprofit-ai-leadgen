@@ -1,3 +1,85 @@
+## M6 — Refinement and remaining evaluations (2026-12-06)
+
+Refined the existing isolated draft generator; no architecture expansion. Approved
+sender context is Fausto, founder of Queens Tech Bros LLC, Queens-based software/data
+engineer, former NYC TLC Director of Analytics & Engineering and BAO Systems Senior
+Software Engineer, with software/data/integration/workflow experience. Credentials
+are personal, selective, never QTB clients/results. Personal introduction and Fausto
+signoff; conversational 50–100-word target, no minimum, maximum 125. Preserve specific
+observations, relevant capabilities, exploratory CTA, evidence and contact restrictions.
+
+Explicit draft-quality failures now remain rejected with a settled non-systemic
+outcome; full reconciliation precedes unrelated continuation, no automatic retry.
+Two consecutive quality failures stop the bounded runner. Financial uncertainty,
+pending/duplicate/overrun charges, security/integrity and provider failures still stop.
+Reused historical-review/billing-evidence helpers for a narrowly hash-bound semantic
+journal sidecar resolving the original J&W content-only dispatch hold. Original
+stop=true settlement, $0.00074350 charge, rejected output and checkpoint are unchanged;
+J&W was not retried and its draft is not promoted. Existing scope/ceilings unchanged.
+
+Fresh **$0.02** authorization used for **Pace and Naz only**, one call each, no retries.
+Conservative reservations $0.00834975 / $0.00815025 total $0.01650. Actual costs
+**$0.00079575 / $0.00073925 = $0.00153500**; unused $0.01846500 is not retry permission.
+Full history including both M6 journals reconciles at **$0.84379665 spent /
+$0.71209585 remaining**, zero pending reservations. Veterinary remains local abstention.
+Both completed outputs are structurally valid draft-only results (65 / 60 words),
+**neither approved for outreach**. Pace implies unapproved company experience; Naz
+has awkward positioning, irrelevant reCAPTCHA detail, no clear capability statement
+and a compound ask. Preserve originals and require editorial/human review; no further
+paid tuning justified by this authorization. Business/conversion quality remains unmeasured.
+
+**131 focused tests passed**; socket-blocked full suite: **1,008 passed, same seven
+documented retained-state fixture failures, one existing warning, 43.43 s**. Details
+are recorded in the [refinement report](docs/M6_OUTREACH_PILOT.md).
+All **1,212 pre-existing data-file hashes unchanged**, including canonical/isolated
+databases, original J&W output and historical journals. No new research, infrastructure,
+providers, contact acceptance, sending, operational writes or deployment. Private
+[actual drafts, evidence and review](data/validation/m6-outreach-refinement/execution/HUMAN_REVIEW.txt).
+
+## M5 — Four-dossier opportunity-analysis pilot (2026-12-05)
+
+Implemented a narrow isolated analyst using reviewed existing evidence only, QTB's
+workflow/report/document/integration capabilities and explicit small-consultancy
+assumptions. Reuses M4 read-only eligibility/identity checks and retained receipt/
+audit references. Forty-six retained non-person claims support inference; seven
+exclusions and two qualifications remain restrictions. Facts and exact citations
+are reconstructed locally; hypotheses stay separate, unaccepted and human-review
+required. Strict bounded schema/reference validation permits zero to three ranked
+opportunities with all requested fields. No production CLI/viewer integration.
+
+Four serial GPT-5 Mini/OpenAI calls through existing OpenRouter completed, minimal
+reasoning, no tools/plugins, fallback or retries. Existing no-tools completion block
+was extracted for reuse without changing semantic verifier behavior. All-history
+reconciled at $0.82879365 spent / $0.72709885 remaining before dispatch. Four bounded
+maximum reservations totaled $0.04059975, fitting the $0.10 incremental ceiling.
+Actual cost **$0.01272450**, inference wall sum **46.469 s**, 13,602 input / 4,662
+output tokens. Final all-history **$0.84151815 spent / $0.71437435 remaining**.
+Four reservations settled; no pending charges or overruns. Fixed exclusive pilot
+checkpoint blocks restarts/new-directory retries; baseline scope/history unchanged.
+Future accounting must include the separate M5 journal, without resetting history.
+
+Generated **nine hypotheses**: J&W 2, Pace 3, Naz 2, veterinary 2. Complete unchanged
+model fields, observed evidence/quotes, limitations and separate qualitative reviews
+are private local artifacts under `data/validation/m5-opportunity-pilot/execution/`.
+Specific discovery topics are possible, especially Pace's TaxDome payment and filing
+prerequisites. Buying need remains unproved. Model overinterprets Naz reCAPTCHA as
+proof of form intake, assumes possible manual burdens and optimistic feasibility,
+and asks about client samples/sandbox credentials contrary to conservative delivery
+constraints. These are flagged for correction, not silently rewritten or acted on.
+Five topics merit revised future discovery, two deprioritized and two deferred;
+none is outreach-ready. No model abstained, so zero-result quality is unmeasured.
+
+**41 new synthetic tests**, final focused **96 passed in 0.65 s**. Socket-blocked
+full suite: **969 passed, same seven retained-state failures, one existing warning**,
+44.87 s; four runner tests added afterward pass in focused verification. Existing
+history/tests were not altered. Dependency compatibility (24 installed packages),
+unchanged lock resolution and whitespace checks pass; no advisory scan. All **1,130
+pre-existing data-file hashes unchanged**, including canonical/isolated databases,
+source snapshots, receipts, billing and adjudications. Private exclusive artifacts
+only; no new research/acquisition, contact acceptance, outreach drafts/messages,
+operational deployment, dependencies, migrations or database writes. No multi-agent
+or comparison experiment. See [full evaluation and security review](docs/M5_OPPORTUNITY_PILOT.md).
+
 ## M3 evaluation concluded; M4 contact-refinement pilot (offline only)
 
 Diagnosed all seven retained-state failures before implementation: the historical

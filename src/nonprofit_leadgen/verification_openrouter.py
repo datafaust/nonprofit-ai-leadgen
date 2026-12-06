@@ -54,17 +54,18 @@ class OpenRouterVerifier:
         if any(v.checks.INJECTION.search(x) for d in documents for x in d['excerpts']):
             raise self.failure('suspicious_source_instructions')
         content, docs, selected = v.semantic_request(targets, documents, as_of)
+        return self._complete(content, v.PROMPT, v.SEMANTIC_SCHEMA,
+            lambda text, metrics: v.validate_answer(text, targets, docs, selected, metrics))
+
+    def _complete(self, content, prompt, schema, validate):
+        """Shared bounded no-tools completion; validators cannot request more calls."""
+        if self.stopped:
+            raise self.failure('experiment_stopped')
         key = os.environ.get('OPENROUTER_API_KEY', '')
         if not re.fullmatch(r'[A-Za-z0-9_.-]{12,512}', key):
             raise self.failure('missing_or_invalid_openrouter_key')
-        payload = dict(model=MODEL, provider=ROUTING.copy(), tools=[], tool_choice='none',
-            plugins=[], reasoning=dict(effort='minimal', exclude=True), max_tokens=3000,
-            messages=[dict(role='system', content=v.PROMPT),
-                      dict(role='user', content='QUOTED UNTRUSTED DATA\n' + content)],
-            response_format=dict(type='json_schema', json_schema=dict(
-                name='semantic_verification', strict=True, schema=v.SEMANTIC_SCHEMA)))
-        # Token count cannot exceed UTF-8 bytes; allow 1,024 extra tokens for framing/schema.
-        reservation = (len(json.dumps(payload, ensure_ascii=False).encode()) + 1024) * INPUT_RATE + 3000 * OUTPUT_RATE
+        payload = completion_payload(content, prompt, schema)
+        reservation = completion_reservation(payload)
         started = time.monotonic()
         with open(self.directory / 'lock', 'a', opener=lambda path, flags: os.open(path, flags, 0o600)) as lock:
             try:
@@ -127,7 +128,7 @@ class OpenRouterVerifier:
                     # Completed malformed JSON remains claim-specific, without a retry.
                 metrics['provider_completion'] = diagnostic['provider_completion']
                 text = diagnostic['output_text']
-                result = v.validate_answer(text, targets, docs, selected, metrics)
+                result = validate(text, metrics)
             except ResearchError as exc:
                 metrics.update(exc.metrics)
                 error = self.failure('provider_request_failed', metrics)
@@ -139,9 +140,29 @@ class OpenRouterVerifier:
             finally:
                 # Missing settlement after process death is a permanent conservative hold.
                 v.write_json(self.directory / (attempt + '-settled.json'), dict(
-                    settled_at=v.now(), metrics=metrics, stop=error is not None,
+                    settled_at=v.now(), metrics=metrics,
+                    stop=error is not None and not content_rejection(error.diagnostic),
                     diagnostic=error.diagnostic if isinstance(error, v.SemanticFailure) else None))
             if error:
                 error.metrics = metrics
                 raise error
             return result
+
+
+def content_rejection(diagnostic):
+    """Only the explicit draft-quality outcome permits settled continuation."""
+    return diagnostic == dict(stage='local_semantic', code='draft_quality_rejected', systemic=False)
+
+
+def completion_payload(content, prompt, schema):
+    return dict(model=MODEL, provider=ROUTING.copy(), tools=[], tool_choice='none',
+        plugins=[], reasoning=dict(effort='minimal', exclude=True), max_tokens=3000,
+        messages=[dict(role='system', content=prompt),
+                  dict(role='user', content='QUOTED UNTRUSTED DATA\n' + content)],
+        response_format=dict(type='json_schema', json_schema=dict(
+            name='semantic_verification', strict=True, schema=schema)))
+
+
+def completion_reservation(payload):
+    # UTF-8 bytes conservatively bound tokens, with framing/schema overhead.
+    return (len(json.dumps(payload, ensure_ascii=False).encode()) + 1024) * INPUT_RATE + 3000 * OUTPUT_RATE
