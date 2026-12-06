@@ -248,19 +248,23 @@ def cumulative_spend(db, billing_directory=None, *, billing_directories=()):
                 or type(configuration.get('retries')) is not int or configuration['retries'] != 0):
             raise ValueError('inconsistent_research_configuration')
         diagnostic = json.loads(row['diagnostics_json'] or 'null')
-        validate_retention(diagnostic)
         cost = metrics.get('actual_cost')
         if (metrics.get('cost_kind') != 'actual' or not known_cost(cost) or not known_cost(row['reserved_cost'])
                 or cost > row['reserved_cost'] or row['reserved_cost'] <= 0 or not row['completed_at']
                 or type(metrics.get('retry_count')) is not int or metrics['retry_count'] != 0
-                or row['status'] not in ('completed', 'incomplete')):
+                or row['status'] not in ('completed', 'incomplete', 'failed')):
             raise ValueError('unsettled_or_inconsistent_research_journal')
         charge_id(metrics, seen)
         start, end = timestamp(row['started_at']), timestamp(row['completed_at'])
         if not start <= end <= datetime.now(timezone.utc):
             raise ValueError('inconsistent_research_chronology')
         intervals.append((start, end))
-        if row['status'] == 'incomplete':
+        from .research_history import resolved_history
+        if resolved_history(db, row, metrics):
+            total += cost
+            continue  # Financial clearance only; never replay/accept this dossier.
+        validate_retention(diagnostic)
+        if row['status'] != 'completed':
             if not quarantinable(db, row):
                 raise ValueError('prior_systemic_or_unknown_failure')
         else:

@@ -339,9 +339,13 @@ response envelopes remain excluded.
 Historical accounting accepts the retained Chat native finish `completed` only
 with normalized `stop` and all existing billing checks. Missing legacy Responses
 Chat metadata remains distinct from contradictory/incomplete records. The 77
-retained semantic charges reconcile; the Naz database's bound all-history scope
-still blocks on missing/incomplete earlier research. No history or scope is
-rewritten. See the [compatibility findings and remaining blocker](docs/HISTORICAL_ACCOUNTING.md).
+retained semantic charges reconcile. An explicit local historical dispatch review
+can now separate settled billing from failed-result acceptance, including missing
+legacy diagnostics and exhausted output. It requires independently retained billing
+evidence and resolved systemic/security concerns; it never promotes a dossier or
+excludes spending. No real historical approvals are installed by this change.
+See the [review contract and actual-artifact checks](docs/HISTORICAL_DISPATCH.md)
+and [original compatibility findings](docs/HISTORICAL_ACCOUNTING.md).
 
 
 ### Explicit research verification
