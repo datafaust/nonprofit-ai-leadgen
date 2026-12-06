@@ -89,17 +89,10 @@ def _contact_link(base, href, origin_host):
     return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", "", ""))
 
 
-def _fetch_html(url, origin_host, robots_cache, host_ready, pause, restricted_urls=(), *, max_bytes=MAX_PAGE_BYTES, diagnostics=None):
-    diagnostics = diagnostics if diagnostics is not None else {}
-    diagnostics.update(requested_url=url, final_url=None, http_status=None, content_type=None,
-                       declared_content_length=None, bytes_received=0, response_size_limit=max_bytes)
+def _fetch_html(url, origin_host, robots_cache, host_ready, pause):
     current = url
     for _ in range(net.MAX_REDIRECTS + 1):
-        diagnostics.update(final_url=current[:2048], http_status=None, content_type=None,
-                           declared_content_length=None, bytes_received=0)
         parts, host = net.validate_url(current)
-        if net.research_source_restricted(current, restricted_urls):
-            raise net.UnsafeURL("source-use restriction")
         if not net._same_site(origin_host, host):
             raise net.UnsafeURL("external redirect")
         origin = (parts.scheme, host)
@@ -113,15 +106,7 @@ def _fetch_html(url, origin_host, robots_cache, host_ready, pause, restricted_ur
         if origin not in host_ready:
             host_ready[origin] = time.monotonic() + delay
         net._wait_until(origin, host_ready, pause)
-        try:
-            response = net._request_once(current, max_bytes)
-        except net.FetchError as exc:
-            diagnostics.update(exc.diagnostics)
-            raise
-        diagnostics.update(http_status=response.status, content_type=(response.content_type or '')[:256],
-                           declared_content_length=(response.declared_content_length or '')[:64] or None,
-                           bytes_received=response.bytes_received if response.bytes_received is not None
-                           else len(response.body) + int(response.too_large))
+        response = net._request_once(current, MAX_PAGE_BYTES)
         host_ready[origin] = time.monotonic() + delay
         if response.status in (301, 302, 303, 307, 308):
             if not response.location:
@@ -134,12 +119,8 @@ def _fetch_html(url, origin_host, robots_cache, host_ready, pause, restricted_ur
         if response.status != 200:
             raise net.FetchError("HTTP error")
         mime = (response.content_type or "").split(";", 1)[0].lower()
-        if response.too_large:
-            raise net.FetchError("response size limit exceeded")
-        if mime not in ("text/html", "application/xhtml+xml"):
-            raise net.FetchError("unsupported content type")
-        if response.content_encoding and response.content_encoding.lower() != "identity":
-            raise net.FetchError("unsupported content encoding")
+        if mime not in ("text/html", "application/xhtml+xml") or response.too_large or (response.content_encoding and response.content_encoding.lower() != "identity"):
+            raise net.FetchError("unsupported or oversized page")
         return response.body, current
     raise net.FetchError("too many redirects")
 

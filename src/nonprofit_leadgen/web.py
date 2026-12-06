@@ -10,9 +10,6 @@ from urllib.parse import urlsplit
 
 from flask import Flask, abort, current_app, g, redirect, render_template, request, url_for
 
-from .research import history as research_history
-from .research_schema import SECTIONS as RESEARCH_SECTIONS, safe_url as safe_research_url
-from .config import load_project_env
 from .economics import context, load_reference
 from .qualification import enriched_geography, OUTCOMES, PRIORITIES, load_config, rank_campaign, select_batch, set_override, suppress, validate_config
 from .campaigns import enroll
@@ -85,7 +82,6 @@ def _list_state():
 
 
 def create_app(db_path="data/nonprofits.db"):
-    load_project_env()
     path = Path(db_path).expanduser().resolve()
     if not path.is_file():
         raise FileNotFoundError(f"Database not found: {path}. Run 'uv run nonprofit-leadgen ingest' first.")
@@ -148,14 +144,6 @@ def create_app(db_path="data/nonprofits.db"):
                 config=dict(config,economics={**config.get('economics',{}),'geography':zip_geography=='yes','mode':economic_mode})
                 rows,_=rank_campaign(db,campaign,config,evaluation)
                 names=dict(db.execute('SELECT organization_id,name FROM organizations'))
-                research_states=dict(db.execute('SELECT organization_id,status FROM research_runs WHERE run_id IN (SELECT max(run_id) FROM research_runs GROUP BY organization_id)'))
-            research_status=request.args.get('research_status','')
-            if research_status not in ('','not_started','running','completed','failed','incomplete','uncertain','interrupted'):
-                raise ValueError()
-            for row in rows:
-                row['research_status']=research_states.get(row['organization_id'],'not_started')
-            if research_status:
-                rows=[row for row in rows if row['research_status']==research_status]
             eligibility=request.args.get('eligibility','')
             priority=request.args.get('priority','')
             market=request.args.get('geography','')
@@ -293,23 +281,6 @@ def create_app(db_path="data/nonprofits.db"):
                 (lead_id, lead["website"])).fetchall()
             drafts = db.execute("""SELECT draft_id, objective, tone, length, model, created_at, status
                 FROM outreach_drafts WHERE organization_id=? ORDER BY draft_id DESC LIMIT 30""", (lead_id,)).fetchall()
-            research_runs=research_history(db,lead_id)
-            research_run=None
-            requested_run=request.args.get('research_run')
-            if requested_run:
-                try:
-                    selected_run=int(requested_run)
-                except ValueError:
-                    abort(400)
-                research_run=next((r for r in research_runs if r['run_id']==selected_run),None)
-                if research_run is None:
-                    abort(404)
-            elif research_runs:
-                research_run=next((r for r in research_runs if r['preferred']),None) or next((r for r in research_runs if r['status']=='completed'),research_runs[0])
-            if research_run:
-                research_run=dict(research_run)
-                for field in ('dossier','evidence','warnings','metrics','diagnostics'):
-                    research_run[field]=json.loads(research_run[field+'_json']) if research_run[field+'_json'] else None
             canonical_contacts=db.execute('SELECT c.*,obs.* FROM contacts c JOIN contact_observations obs USING(contact_id) WHERE obs.organization_id=? ORDER BY c.email,c.name',(lead_id,)).fetchall()
             memberships=[dict(r) for r in db.execute('SELECT * FROM campaign_memberships WHERE organization_id=? ORDER BY campaign_id',(lead_id,))]
             for item in memberships:
@@ -338,7 +309,7 @@ def create_app(db_path="data/nonprofits.db"):
                 model_error = str(exc)
         if not models and model_error is None:
             model_error = "No writing models are installed in Ollama. Install one manually, then reload."
-        return render_template("detail.html", research_runs=research_runs, research_run=research_run, research_sections=RESEARCH_SECTIONS, safe_research_url=safe_research_url, economic_context=economic_context, economic_releases=economic_releases, canonical_contacts=canonical_contacts, memberships=memberships, observations=observations, issues=issues, campaign_options=campaign_options, lead=lead, sources=sources, checks=checks, website_emails=website_emails,
+        return render_template("detail.html", economic_context=economic_context, economic_releases=economic_releases, canonical_contacts=canonical_contacts, memberships=memberships, observations=observations, issues=issues, campaign_options=campaign_options, lead=lead, sources=sources, checks=checks, website_emails=website_emails,
                                drafts=drafts, draft=draft, warnings=json.loads(draft["warnings_json"]) if draft else [],
                                objectives=OBJECTIVES, tones=TONES, lengths=LENGTHS, csrf_token=app.config["DRAFT_CSRF_TOKEN"],
                                models=models, default_model=preferred_model(models), model_error=model_error,

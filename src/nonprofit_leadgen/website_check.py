@@ -24,19 +24,6 @@ MAX_PAGE_BYTES = 1024
 MAX_BATCH = 25
 
 
-RESTRICTED_RESEARCH_DOMAINS = ('yelp.com',)
-
-
-def research_source_restricted(url, restricted_urls=()):
-    """Source-use restrictions are distinct from DNS/SSRF validation."""
-    try:
-        host = (urlsplit(url).hostname or '').lower().rstrip('.')
-        return url in restricted_urls or any(host == d or host.endswith('.' + d)
-            for d in RESTRICTED_RESEARCH_DOMAINS)
-    except ValueError:
-        return True
-
-
 class UnsafeURL(Exception):
     pass
 
@@ -46,9 +33,7 @@ class DNSRejected(Exception):
 
 
 class FetchError(Exception):
-    def __init__(self, message, diagnostics=None):
-        super().__init__(message)
-        self.diagnostics = diagnostics or {}
+    pass
 
 
 @dataclass(frozen=True)
@@ -59,8 +44,6 @@ class Response:
     body: bytes
     too_large: bool = False
     content_encoding: str | None = None
-    declared_content_length: str | None = None
-    bytes_received: int | None = None
 
 
 @dataclass(frozen=True)
@@ -137,28 +120,13 @@ def _request_once(url: str, max_bytes: int) -> Response:
     address = resolve_public_ip(hostname, port)
     connection = (_PinnedHTTPS if parts.scheme == "https" else _PinnedHTTP)(hostname, port, address)
     target = urlunsplit(("", "", parts.path or "/", parts.query, ""))
-    diagnostics = dict(http_status=None, content_type=None, declared_content_length=None, bytes_received=0)
     try:
         connection.request("GET", target, headers={"User-Agent": USER_AGENT, "Accept": "text/html,text/plain;q=0.5", "Accept-Encoding": "identity", "Connection": "close"})
         response = connection.getresponse()
-        diagnostics.update(http_status=response.status, content_type=(response.getheader("Content-Type") or "")[:256],
-                           declared_content_length=(response.getheader("Content-Length") or "")[:64] or None)
-        chunks = []
-        # Read only up to the bound plus one overflow sentinel, including chunked bodies.
-        while diagnostics['bytes_received'] <= max_bytes:
-            chunk = response.read(min(64 * 1024, max_bytes + 1 - diagnostics['bytes_received']))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            diagnostics['bytes_received'] += len(chunk)
-        body = b"".join(chunks)
-        return Response(response.status, response.getheader("Location"), diagnostics['content_type'],
-                        body[:max_bytes], len(body) > max_bytes, response.getheader("Content-Encoding"),
-                        diagnostics['declared_content_length'], diagnostics['bytes_received'])
+        body = response.read(max_bytes + 1)
+        return Response(response.status, response.getheader("Location"), response.getheader("Content-Type"), body[:max_bytes], len(body) > max_bytes, response.getheader("Content-Encoding"))
     except (OSError, ssl.SSLError, http.client.HTTPException, TimeoutError) as exc:
-        if isinstance(exc, http.client.IncompleteRead):
-            diagnostics['bytes_received'] += len(exc.partial)
-        raise FetchError(type(exc).__name__, diagnostics) from exc
+        raise FetchError(type(exc).__name__) from exc
     finally:
         connection.close()
 

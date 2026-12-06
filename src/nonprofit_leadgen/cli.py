@@ -15,7 +15,6 @@ from .migrations import version, read_only, backup_database, MIGRATIONS
 import logging
 import re
 
-from .config import load_project_env
 from .export import export_csv
 from .ingest import ingest_all
 from .storage import connect, stats
@@ -23,10 +22,6 @@ from .website_check import run_all, run_batch
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="nonprofit-leadgen")
-    try:
-        load_project_env()
-    except ValueError as exc:
-        parser.error(str(exc))
     parser.add_argument("--db", default="data/nonprofits.db", help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("ingest")
@@ -90,144 +85,8 @@ def main(argv=None):
     suppression = sub.add_parser('suppress',help='Global do-not-contact; empty reason clears suppression explicitly')
     suppression.add_argument('--id',required=True)
     suppression.add_argument('--reason',required=True)
-    research = sub.add_parser('research', help='Explicit bounded external research; preview makes no API calls')
-    research.add_argument('--id')
-    research.add_argument('--public-input', help='Independent public fields and source provenance JSON; requires --id')
-    research.add_argument('--campaign', default='business_paid')
-    research.add_argument('--limit', type=int, default=1)
-    research.add_argument('--force', action='store_true')
-    research.add_argument('--continue-record-failures', action='store_true', help='Opt in to bounded quarantine; budget becomes cumulative database research spending')
-    research.add_argument('--accounting-scope', choices=('research-only', 'shared'), help='Required explicit cumulative scope for continuation; bound to later invocations')
-    research.add_argument('--billing-directory', action='append', default=[], help='Declare every applicable semantic billing directory for shared scope; repeat for multiple journals')
-    research.add_argument('--preview', '--dry-run', action='store_true')
-    research.add_argument('--backend', default='openrouter')
-    research.add_argument('--model')
-    research.add_argument('--prompt-version', choices=['organization-research-2','organization-research-3'], default='organization-research-2')
-    research.add_argument('--reasoning-effort', choices=['none','low','medium','high','xhigh'], help='Explicit reasoning selection; omitted preserves provider default')
-    research.add_argument('--provider')
-    research.add_argument('--search-engine')
-    research.add_argument('--fetch-engine')
-    for option in ('max-searches','max-fetches','max-results','max-tool-calls','max-output-tokens','max-input-bytes','max-response-bytes','timeout','retries'):
-        research.add_argument('--'+option, type=int)
-    research.add_argument('--budget', type=float, help='Explicit USD batch reservation limit required for live calls')
-    research.add_argument('--request-budget', type=float, help='Explicit USD per-request reservation required for live calls')
-    authorization = sub.add_parser('research-authorize', help='Legacy audit decisions/revocations; routine standing-policy research needs no grant')
-    authorization.add_argument('--id', required=True)
-    authorization.add_argument('--campaign', default='business_paid')
-    authorization.add_argument('--source-permission', choices=('approved','unresolved','denied'), required=True)
-    authorization.add_argument('--external-approved', action='store_true', help='Legacy audit decision; omission records an explicit hold. Routine research needs no grant; destinations stay restricted.')
-    authorization.add_argument('--reason', required=True)
-    for option in ('backend','provider','search-engine','fetch-engine'):
-        authorization.add_argument('--'+option)
-    status = sub.add_parser('research-status')
-    status.add_argument('--recover-run', type=int, help='Mark an abandoned running request interrupted; billing remains unknown')
-    rh = sub.add_parser('research-history')
-    rh.add_argument('--id', required=True)
-    for command in ('research-prefer','research-accept-contacts','research-diagnostics','research-revalidate'):
-        rp = sub.add_parser(command)
-        rp.add_argument('--run', required=True, type=int)
-        if command == 'research-revalidate':
-            rp.add_argument('--adjudication', help='Explicit local human identity-name adjudication JSON')
-            rp.add_argument('--sources', help='Acquired local source document inventory JSON')
-    for command in ('research-verify', 'research-verification-history'):
-        vp = sub.add_parser(command, help='Explicit verification receipts; no database writes')
-        vp.add_argument('--run', type=int, required=True)
-        vp.add_argument('--directory', default='data/verification')
-        if command == 'research-verify':
-            vp.add_argument('--adjudication', help='Explicit local human name-only decision; verify a derived input without promoting research')
-            vp.add_argument('--sources', help='Retained source document JSON; no review labels')
-            vp.add_argument('--approved-urls', help='Optional narrowing URL list; [] disables acquisition')
-            vp.add_argument('--restricted-urls', help='JSON list of prohibited source URLs, including retained sources')
-            vp.add_argument('--semantic', action='store_true', help='Enable semantic verification')
-            vp.add_argument('--semantic-backend', choices=('openrouter','ollama'), default='openrouter')
-            vp.add_argument('--semantic-budget', type=float, help='Cumulative USD ceiling for this receipt directory (maximum 0.25)')
-            vp.add_argument('--local-semantic', action='store_true', help='Use installed local Ollama model; no hosted fallback')
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
-    if args.command in ('research-verify', 'research-verification-history'):
-        from .verification import verify_research_run, verification_history, load_json
-        try:
-            with read_only(args.db) as db:
-                if args.command == 'research-verify':
-                    urls = load_json(args.approved_urls) if args.approved_urls else None
-                    if urls is not None and (not isinstance(urls, list) or len(urls) > 25 or any(not isinstance(u,str) for u in urls)):
-                        raise ValueError('approved URLs must be a list of at most 25 exact source URLs')
-                    report = verify_research_run(db, args.run, directory=args.directory,
-                        documents=load_json(args.sources) if args.sources else [], approved_urls=urls,
-                        semantic=args.semantic or args.local_semantic,
-                        semantic_backend='ollama' if args.local_semantic else args.semantic_backend,
-                        semantic_budget=args.semantic_budget, adjudication=load_json(args.adjudication,32000) if args.adjudication else None, restricted_urls=load_json(args.restricted_urls) if args.restricted_urls else ())
-                    print(json.dumps({k:report[k] for k in ('verification_id','research_run_id','status','receipt_path','metrics')}))
-                    return 1 if report['status']=='failed' else 0
-                report = verification_history(db,args.run,args.directory)
-                print(json.dumps(report,ensure_ascii=True))
-                return 0
-        except (ValueError, OSError, KeyError):
-            parser.error('Verification input or receipt store unavailable; inspect local files.')
-    if args.command in ('research','research-authorize','research-status','research-history','research-prefer','research-accept-contacts','research-diagnostics','research-revalidate'):
-        import os
-        from .research import ResearchSettings, authorize, run_batch, history, recover, select_preferred, accept_contacts
-        try:
-            writing = args.command not in ('research-history','research-status','research-diagnostics','research-revalidate') or bool(getattr(args,'recover_run',None))
-            if args.command == 'research' and args.preview:
-                writing = False
-            opener = connect if writing else read_only
-            with opener(args.db) as db:
-                if args.command == 'research':
-                    if not args.preview and (args.budget is None or args.request_budget is None):
-                        raise ValueError('live research requires --budget and --request-budget in USD')
-                    values = {'model':args.model or os.environ.get('OPENROUTER_MODEL',''), 'backend':args.backend, 'prompt_version':args.prompt_version}
-                    if args.reasoning_effort is not None:
-                        values['reasoning_effort'] = args.reasoning_effort
-                    for field in ('provider','search_engine','fetch_engine'):
-                        value = getattr(args,field) or os.environ.get('OPENROUTER_'+field.upper())
-                        if value:
-                            values[field] = value
-                    for field in ('max_searches','max_fetches','max_results','max_tool_calls','max_output_tokens','max_input_bytes','max_response_bytes','timeout','retries','request_budget'):
-                        value = getattr(args,field)
-                        if value is not None:
-                            values[field] = value
-                    if args.budget is not None:
-                        values['batch_budget'] = args.budget
-                    from .verification import load_json
-                    report = run_batch(db,args.campaign,ResearchSettings(**values),organization_id=args.id,limit=args.limit,force=args.force,preview=args.preview,continue_record_failures=args.continue_record_failures,accounting_mode=args.accounting_scope,billing_directories=args.billing_directory,public_input=load_json(args.public_input,12000) if args.public_input else None)
-                elif args.command == 'research-authorize':
-                    targets = {field:getattr(args,field) or os.environ.get('OPENROUTER_'+field.upper()) or getattr(ResearchSettings(),field) for field in ('backend','provider','search_engine','fetch_engine')}
-                    report = {'authorization_id':authorize(db,args.id,args.campaign,args.source_permission,args.external_approved,args.reason,settings=ResearchSettings(**targets))}
-                elif args.command in ('research-diagnostics','research-revalidate'):
-                    from .research_diagnostics import inspection, revalidate
-                    if args.command == 'research-diagnostics':
-                        report = inspection(db, args.run)
-                    else:
-                        from .verification import load_json
-                        if bool(args.adjudication) != bool(args.sources):
-                            raise ValueError('adjudication and acquired sources must be supplied together')
-                        report = revalidate(db, args.run,
-                            adjudication=load_json(args.adjudication, 32000) if args.adjudication else None,
-                            sources=load_json(args.sources) if args.sources else ())
-                elif args.command == 'research-accept-contacts':
-                    report = {'new_contacts':accept_contacts(db,args.run), 'verification_status':'unverified'}
-                elif args.command == 'research-prefer':
-                    row = db.execute('SELECT organization_id FROM research_runs WHERE run_id=?',(args.run,)).fetchone()
-                    if not row:
-                        raise ValueError('unknown run')
-                    select_preferred(db,row[0],args.run)
-                    report = {'preferred_run':args.run}
-                elif args.command == 'research-history':
-                    report = [{k:v for k,v in r.items() if k not in ('dossier_json','evidence_json','citations_json','configuration_json','diagnostics_json')} for r in history(db,args.id)]
-                else:
-                    if args.recover_run:
-                        recover(db,args.recover_run)
-                    report = dict(db.execute('SELECT status,count(*) FROM research_runs GROUP BY status'))
-                print(json.dumps(report,sort_keys=True))
-                if args.command == 'research' and not args.preview and (not report or any(r.get('status') not in ('completed','skipped') for r in report)):
-                    return 1
-        except ValueError as exc:
-            # Only local curated errors are exposed, never upstream bodies/credentials.
-            parser.error(str(exc))
-        except (TypeError,KeyError,OSError,sqlite3.Error):
-            parser.error('research failed; check schema, configuration and local permissions')
-        return 0
     if args.command == 'census':
         from .economics import RELEASES, download, import_release, load_reference, context
         try:
