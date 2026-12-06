@@ -8,7 +8,7 @@ import copy
 from pathlib import Path
 from datetime import datetime, timezone
 
-from .research_diagnostics import revalidate, parse_original, validate_retention
+from .research_diagnostics import revalidate, parse_original, validate_retention, completed_chat
 from .research_identity import classify_names
 from .research_schema import safe_url
 from .website_check import research_source_restricted
@@ -101,8 +101,7 @@ def semantic_spend(directory, seen, intervals):
         if (not isinstance(binding, str) or not re.fullmatch('[a-f0-9]{64}', binding)
                 or m['input_sha256'] != binding or m['reservation'] != reservation
                 or m['cost_kind'] != 'actual' or type(m['retry_count']) is not int or m['retry_count'] != 0
-                or completion.get('endpoint') != 'chat/completions' or completion.get('finish_reason') != 'stop'
-                or completion['native_finish_reason'] not in (None, 'stop')
+                or not completed_chat(completion)
                 or m.get('tool_calls') not in (None, 0) or m.get('search_calls') not in (None, 0)
                 or final['stop'] is not False or final['diagnostic'] is not None
                 or not known_cost(cost) or not known_cost(reservation) or reservation <= 0

@@ -336,6 +336,13 @@ Diagnostics additionally retain bounded item metadata (at most 100 output items 
 final choice, not a hidden server-tool transcript. Tool arguments/results and unrestricted
 response envelopes remain excluded.
 
+Historical accounting accepts the retained Chat native finish `completed` only
+with normalized `stop` and all existing billing checks. Missing legacy Responses
+Chat metadata remains distinct from contradictory/incomplete records. The 77
+retained semantic charges reconcile; the Naz database's bound all-history scope
+still blocks on missing/incomplete earlier research. No history or scope is
+rewritten. See the [compatibility findings and remaining blocker](docs/HISTORICAL_ACCOUNTING.md).
+
 
 ### Explicit research verification
 

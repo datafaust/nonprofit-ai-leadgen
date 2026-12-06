@@ -61,21 +61,39 @@ def parse_original(text):
     return json.loads(text, parse_constant=invalid_constant)
 
 
+def completed_chat(completion):
+    """Retained Chat metadata, including OpenAI's native Responses finish label.
+
+    The original Chat writer normalized success from finish_reason=stop with no
+    outstanding tools; it retained native_finish_reason verbatim (or explicit
+    null). Native 'completed' is corroboration, never a substitute for 'stop'.
+    Missing keys are not equivalent to the writer's explicit null.
+    """
+    return (isinstance(completion, dict)
+            and completion.get('endpoint') == 'chat/completions'
+            and completion.get('finish_reason') == 'stop'
+            and 'native_finish_reason' in completion
+            and completion['native_finish_reason'] in (None, 'stop', 'completed'))
+
+
 def validate_retention(d):
     """Safety/retention contract for positive derived use and continuation."""
     if (not isinstance(d, dict) or type(d.get('artifact_version')) is not int or d['artifact_version'] != 1
-            or d.get('completion_status') != 'completed' or d.get('termination_reason') not in (None, 'stop')
+            or d.get('completion_status') != 'completed' or 'termination_reason' not in d
+            or d['termination_reason'] not in (None, 'stop')
             or d.get('text_origin') != 'model'
             or d.get('systemic') or d.get('security_signal')
             or any(d.get(k) is not True for k in ('output_retained', 'output_complete'))
             or any(d.get(k) is not False for k in ('artifact_truncated', 'citations_truncated', 'candidate_omitted'))
             or not isinstance(d.get('output_text'), str)):
         raise ValueError('unsafe_or_inconsistent_retention')
-    completion = d.get('provider_completion')
-    if completion is not None and (not isinstance(completion, dict)
-            or completion.get('endpoint') != 'chat/completions' or completion.get('finish_reason') != 'stop'
-            or completion.get('native_finish_reason') not in (None, 'stop')):
+    # Version-1 Responses artifacts predate Chat metadata. Absence is legitimate;
+    # an explicitly present null/malformed/incomplete Chat record is not.
+    if 'provider_completion' in d and (d['termination_reason'] != 'stop'
+            or not completed_chat(d['provider_completion'])):
         raise ValueError('inconsistent_provider_completion')
+    if 'provider_completion' not in d and d['termination_reason'] is not None:
+        raise ValueError('missing_chat_completion_metadata')
     size = len(d['output_text'].encode('utf-8'))
     if (type(d.get('output_bytes')) is not int or type(d.get('retained_bytes')) is not int
             or size != d['output_bytes'] or size != d['retained_bytes']

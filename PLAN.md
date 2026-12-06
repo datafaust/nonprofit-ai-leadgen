@@ -1,3 +1,23 @@
+## Historical accounting compatibility — Naz Run 12 follow-up
+
+Read all 77 retained semantic settlements and thirteen research retention records.
+Accept native Chat `completed` only with normalized `stop` and existing billing
+guards; distinguish absent legacy Responses metadata from contradictory Chat fields.
+No historical journals, missing diagnostics, accounting scopes or spending reset.
+
+All original semantic charges reconcile at $0.05605425. Read-only frozen-cohort
+record validation confirms $0.30402675 spent / $1.25186575 remaining. The persisted
+Naz all-history dispatch scope still blocks on Run 1's absent original diagnostics
+and Run 7's explicit output-limit noncompletion; Run 2's schema failure remains
+nonallowlisted. No permissive fallback or production run-exclusion path added.
+
+40 new regressions include actual retained artifacts opened read-only and synthetic
+negative records. 283 focused / 862 full offline tests pass with socket connections
+blocked; all 951 baseline data/user files unchanged and no new data files. No paid
+inference, acquisition, cohort continuation, dependencies, migrations, operational
+writes or deployment. Scoped commit/push; PR #7 stays unmerged. Existing unrelated
+edits preserved. See [findings, exact blocker and security review](docs/HISTORICAL_ACCOUNTING.md).
+
 ## M3.1d.5 scope persistence follow-up — offline implementation
 
 Fix the remaining High review finding for `529188a`: persist a validated declaration
