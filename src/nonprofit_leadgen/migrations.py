@@ -166,7 +166,35 @@ def _economics(db):
     db.execute("CREATE TABLE zbp_zip_industries (release_id TEXT NOT NULL REFERENCES geo_data_releases, zip TEXT NOT NULL, naics TEXT NOT NULL, establishments INTEGER, values_json TEXT NOT NULL, PRIMARY KEY(release_id,zip,naics))")
 
 
-MIGRATIONS = (_baseline, _foundation, _qualification, _economics)
+def _research(db):
+    db.execute("""CREATE TABLE research_authorizations (
+        authorization_id INTEGER PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organizations,
+        campaign_id TEXT NOT NULL, input_fingerprint TEXT NOT NULL,
+        source_permission TEXT NOT NULL CHECK(source_permission IN ('approved','unresolved','denied')),
+        external_authorized INTEGER NOT NULL CHECK(external_authorized IN (0,1)),
+        reason TEXT NOT NULL, recorded_at TEXT NOT NULL, destinations_json TEXT NOT NULL)""")
+    db.execute("""CREATE TABLE research_runs (
+        run_id INTEGER PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organizations,
+        campaign_id TEXT NOT NULL, authorization_id INTEGER REFERENCES research_authorizations,
+        backend TEXT NOT NULL, model TEXT NOT NULL, prompt_version TEXT NOT NULL, schema_version INTEGER NOT NULL,
+        configuration_json TEXT NOT NULL, configuration_fingerprint TEXT NOT NULL, input_fingerprint TEXT NOT NULL,
+        started_at TEXT NOT NULL, completed_at TEXT,
+        status TEXT NOT NULL CHECK(status IN ('running','completed','failed','incomplete','uncertain','interrupted')),
+        dossier_json TEXT, evidence_json TEXT, citations_json TEXT,
+        warnings_json TEXT NOT NULL DEFAULT '[]', metrics_json TEXT NOT NULL DEFAULT '{}',
+        error_code TEXT, duration_seconds REAL, reserved_cost REAL NOT NULL,
+        preferred INTEGER NOT NULL DEFAULT 0 CHECK(preferred IN (0,1)))""")
+    db.execute('CREATE INDEX idx_research_org ON research_runs(organization_id,run_id DESC)')
+    db.execute('CREATE INDEX idx_research_authorizations ON research_authorizations(organization_id,campaign_id,authorization_id DESC)')
+    db.execute('CREATE UNIQUE INDEX idx_research_preferred ON research_runs(organization_id) WHERE preferred=1')
+    db.execute("CREATE UNIQUE INDEX idx_research_running ON research_runs(organization_id) WHERE status='running'")
+
+
+def _research_diagnostics(db):
+    db.execute("ALTER TABLE research_runs ADD COLUMN diagnostics_json TEXT CHECK(diagnostics_json IS NULL OR length(CAST(diagnostics_json AS BLOB)) <= 4000000)")
+
+
+MIGRATIONS = (_baseline, _foundation, _qualification, _economics, _research, _research_diagnostics)
 
 
 def migrate(db):

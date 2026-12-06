@@ -1,0 +1,147 @@
+"""Small no-tools semantic adapter; shared transport, routing and usage normalization.
+
+A local append-only billing journal reserves before each POST. Unknown charges,
+incomplete output, crashes and reservation overruns stop the experiment, never retry.
+"""
+import fcntl
+import json
+import math
+import os
+import re
+import time
+import uuid
+from pathlib import Path
+
+from .research_openrouter import OpenRouterBackend, normalize_usage, parse_chat_response
+from .research_types import ResearchSettings, ResearchError
+from . import verification as v
+
+MODEL = 'openai/gpt-5-mini'
+ROUTING = dict(only=['OpenAI'], allow_fallbacks=False, require_parameters=True,
+               data_collection='deny', zdr=True)
+# Standard OpenAI rates; cheaper Flex is permitted, Azure is excluded.
+INPUT_RATE, OUTPUT_RATE = 0.00000025, 0.000002
+CLAIM_FIELDS = {'claim_id', 'claim', 'category', 'name', 'role', 'email',
+                'candidate_source_urls', 'evidence_ids', 'claim_path', 'priority', 'original_claim'}
+
+
+class OpenRouterVerifier:
+    def __init__(self, directory, budget, transport=None):
+        if type(budget) not in (int, float) or not math.isfinite(budget) or not 0 < budget <= .25:
+            raise ValueError('explicit semantic budget required (0 < USD <= 0.25)')
+        self.directory = Path(directory) / 'billing'
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.budget = budget
+        self.transport = transport or OpenRouterBackend()
+        self.settings = ResearchSettings(model=MODEL, retries=0, max_output_tokens=3000,
+            max_response_bytes=100000, timeout=180)
+        self.stopped = False
+        self.capabilities = None
+
+    def failure(self, code, metrics=None):
+        self.stopped = True
+        exc = v.SemanticFailure(code, systemic=True)
+        exc.diagnostic['stage'] = 'openrouter_semantic'
+        exc.metrics = metrics or {}
+        return exc
+
+    def verify(self, targets, documents, as_of):
+        if self.stopped:
+            raise self.failure('experiment_stopped')
+        # Discard metadata/notes before constructing the quoted user message.
+        targets = [{k: value for k, value in t.items() if k in CLAIM_FIELDS} for t in targets]
+        documents = v.validate_documents(documents)
+        if any(v.checks.INJECTION.search(x) for d in documents for x in d['excerpts']):
+            raise self.failure('suspicious_source_instructions')
+        content, docs, selected = v.semantic_request(targets, documents, as_of)
+        key = os.environ.get('OPENROUTER_API_KEY', '')
+        if not re.fullmatch(r'[A-Za-z0-9_.-]{12,512}', key):
+            raise self.failure('missing_or_invalid_openrouter_key')
+        payload = dict(model=MODEL, provider=ROUTING.copy(), tools=[], tool_choice='none',
+            plugins=[], reasoning=dict(effort='minimal', exclude=True), max_tokens=3000,
+            messages=[dict(role='system', content=v.PROMPT),
+                      dict(role='user', content='QUOTED UNTRUSTED DATA\n' + content)],
+            response_format=dict(type='json_schema', json_schema=dict(
+                name='semantic_verification', strict=True, schema=v.SEMANTIC_SCHEMA)))
+        # Token count cannot exceed UTF-8 bytes; allow 1,024 extra tokens for framing/schema.
+        reservation = (len(json.dumps(payload, ensure_ascii=False).encode()) + 1024) * INPUT_RATE + 3000 * OUTPUT_RATE
+        started = time.monotonic()
+        with open(self.directory / 'lock', 'a', opener=lambda path, flags: os.open(path, flags, 0o600)) as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise self.failure('concurrent_verification') from None
+            config = self.directory / 'allowance.json'
+            if not config.exists():
+                v.write_json(config, dict(budget=self.budget, model=MODEL, started_at=v.now()))
+            if v.load_json(config)['budget'] != self.budget:
+                raise self.failure('journal_budget_mismatch')
+            charged = 0
+            for path in self.directory.glob('*-reserved.json'):
+                final = path.with_name(path.name.replace('-reserved.json', '-settled.json'))
+                if not final.exists():
+                    raise self.failure('unsettled_prior_request')
+                record = v.load_json(final)
+                if record['stop']:
+                    raise self.failure('prior_request_stopped')
+                charged += record['metrics']['actual_cost']
+            if charged + reservation > self.budget + 1e-9:
+                raise self.failure('verification_budget_stopped')
+            try:
+                if self.capabilities is None:
+                    catalog, _ = self.transport._request('GET', '/models/' + MODEL + '/endpoints', key, self.settings)
+                    supported = [e for e in catalog['data']['endpoints']
+                        if e.get('provider_name') == 'OpenAI' and
+                        {'structured_outputs', 'reasoning', 'tool_choice', 'max_tokens'} <= set(e.get('supported_parameters', []))]
+                    if not supported or any(not math.isfinite(float(e['pricing'][key])) or
+                            not 0 <= float(e['pricing'][key]) <= limit
+                            for e in supported for key, limit in (('prompt', INPUT_RATE), ('completion', OUTPUT_RATE))):
+                        raise self.failure('model_capabilities_or_pricing_changed')
+                    self.capabilities = supported
+            except (ResearchError, KeyError, TypeError, ValueError) as exc:
+                if isinstance(exc, v.SemanticFailure):
+                    raise
+                raise self.failure('capability_check_failed') from None
+            attempt = uuid.uuid4().hex
+            v.write_json(self.directory / (attempt + '-reserved.json'), dict(
+                reserved_at=v.now(), reservation=reservation, spent_before=charged,
+                input_sha256=v.checks.fingerprint(content), capabilities=self.capabilities))
+            metrics, error, result = {}, None, None
+            try:
+                body, retries = self.transport._request('POST', '/chat/completions', key, self.settings, payload)
+                metrics = normalize_usage(body)
+                metrics.update(retry_count=retries, wall_seconds=time.monotonic()-started,
+                               input_sha256=v.checks.fingerprint(content), reservation=reservation)
+                cost = metrics['actual_cost']
+                if cost is None or cost > reservation or charged + cost > self.budget:
+                    raise self.failure('unknown_or_exceeded_cost', metrics)
+                if metrics.get('tool_calls') not in (None, 0) or metrics.get('search_calls') not in (None, 0):
+                    raise self.failure('unexpected_tool_usage', metrics)
+                try:
+                    parsed = parse_chat_response(body)
+                    diagnostic = parsed.diagnostics
+                except ResearchError as exc:
+                    diagnostic = exc.diagnostics or {}
+                    if diagnostic.get('completion_status') != 'completed' or not diagnostic.get('output_complete'):
+                        raise
+                    # Completed malformed JSON remains claim-specific, without a retry.
+                metrics['provider_completion'] = diagnostic['provider_completion']
+                text = diagnostic['output_text']
+                result = v.validate_answer(text, targets, docs, selected, metrics)
+            except ResearchError as exc:
+                metrics.update(exc.metrics)
+                error = self.failure('provider_request_failed', metrics)
+            except (ValueError, KeyError, TypeError, RecursionError) as exc:
+                error = exc if isinstance(exc, v.SemanticFailure) else self.failure('invalid_provider_response', metrics)
+            except BaseException:
+                error = self.failure('interrupted_request', metrics)
+                raise
+            finally:
+                # Missing settlement after process death is a permanent conservative hold.
+                v.write_json(self.directory / (attempt + '-settled.json'), dict(
+                    settled_at=v.now(), metrics=metrics, stop=error is not None,
+                    diagnostic=error.diagnostic if isinstance(error, v.SemanticFailure) else None))
+            if error:
+                error.metrics = metrics
+                raise error
+            return result
