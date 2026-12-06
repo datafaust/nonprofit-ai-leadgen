@@ -1,3 +1,7 @@
+M4's offline contact-refinement pilot and M3 evaluation conclusion are documented in
+[the pilot report](docs/M4_CONTACT_PILOT.md). Recommendations require explicit human
+contact approval. The pilot adds no operational workflow or external service.
+
 > Current policy: M3.1d.1 supersedes historical authorization instructions in milestone reports.
 > Routine bounded public organizational research/verification, including bulk and future
 > scheduled execution, is preauthorized. Unknown imported permissions are informational;

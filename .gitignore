@@ -72,3 +72,10 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+
+data/imports/
+data/*.db
+data/*.db-*
+data/*.sqlite*
+backups/

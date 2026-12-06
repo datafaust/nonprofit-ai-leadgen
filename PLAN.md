@@ -1,3 +1,30 @@
+## M3 evaluation concluded; M4 contact-refinement pilot (offline only)
+
+Diagnosed all seven retained-state failures before implementation: the historical
+tests assume an empty later semantic journal, absent dispatch reviews for Runs
+1/2/7 and the earlier thirteen-run total. Current retained reviews and fifteen-run
+all-history accounting explain each failure; hiding reviews only in memory restores
+the original blocks. No actual regression identified, no existing tests weakened,
+and no accounting or unrelated remediation. M3 ends with three completed dossiers
+plus one identity-adjudicated derived Naz review; original incomplete history stays
+unchanged. Existing all-history spending $0.82879365 / allowance $0.72709885 unchanged.
+
+Added a pure deterministic contact ranker and a frozen four-dossier local evaluator.
+Separate source-confirmed roles, inferred suitability, verified person-channel
+associations and general inquiry channels; preserve exact sources, original hashes,
+uncertainty and identity restrictions. Reuse read-only eligibility and bound identity
+replay. Recommend J&W office phone, Pace general-information email and Naz office
+phone for human review; veterinary client-care phone yields insufficient evidence
+for a business inquiry route. Zero verified person-channel associations, zero contact
+acceptances; explicit human approval mandatory. No LLM needed.
+
+33 new synthetic tests pass. Full socket-blocked suite: 930 passed, the same seven
+stale-state failures, one existing warning (two final focused cases added afterward).
+Offline final pilot reproduces all four outcomes. All 1,104 pre-existing data hashes
+unchanged; user edits preserved. No paid inference, research/acquisition, operational
+deployment/database modification, outreach, dependencies or infrastructure changes.
+See [failure explanations, four-organization evaluation and security review](docs/M4_CONTACT_PILOT.md).
+
 ## Historical accounting compatibility — Naz Run 12 follow-up
 
 Read all 77 retained semantic settlements and thirteen research retention records.
@@ -553,6 +580,54 @@ Recommend a separate compact evidence-mapping instruction experiment before dept
 reasoning or broader generalization; do not execute it automatically.
 
 # QTB business development roadmap
+
+## M3.1b.1 — stronger model research evaluation (complete)
+
+Compare one explicit GPT-5.4 Mini re-research of the approved A Better Balance
+identity against Run 3 through the unchanged production Chat Completions pipeline.
+Preserve prompt `organization-research-2`, dossier schema 1, OpenAI-only routing,
+Exa search/fetch, privacy controls, depth 3/6/4/9/4000, output cap 6000, timeout 180
+and zero retries. Omit reasoning controls to retain the documented model default
+(`none`); record numeric reasoning usage separately if returned. No automatic repeat,
+repair, fallback, acceptance or preferred selection. Existing remaining authorization
+is $1.9047048 with a $0.25 request reservation. Verify current official metadata,
+authorization and a restrictive SQLite backup before the single request.
+
+Use only isolated schema-6 `data/validation/m3.1a-20261204T171626Z/research-schema5.db`.
+Keep dossiers, citations, comparative review, request/usage, backup and checks local
+under ignored `data/validation/m313/`. Public input/pages/model output remain
+untrusted; scoped input goes only to the existing approved OpenRouter/OpenAI/Exa
+destinations. Independent factual review is separate from provider citation and
+local structural validity. No production code or operational database changes planned.
+
+Outcome: one normal-pipeline request completed as Run 4 using the requested model
+and OpenAI provider. The captured payload differs from Run 3 only in model. Full
+schema/reference/identity checks and offline replay passed without warnings; Chat
+finish/native finish were `stop`. Reported searches 3, aggregate tools 6, independent
+fetch count unknown; 23,249 input / 2,157 output / 0 reasoning tokens and 15,232 cached
+input tokens. Runtime 17.522 s; actual charge $0.04086165, an increase of $0.01443085
+(54.60%) over Run 3. Remaining approved allowance **$1.86384315**; no second request.
+
+Provisional common-rubric scores: Run 3 **46/100**, Run 4 **63/100**. Current public
+page checks support Run 4's consistent press email/role and specific phone/form
+intake/response time. It still misses publicly listed COO/operations/finance names,
+uses broad or mismatched page evidence for jobs/reports, and omits visible 2026
+reports. Its three technology entries contain only one substantive mechanism (online
+intake); no internal software was established. Neither dossier is outreach-ready.
+Recommend a separate prompt-improvement experiment addressing demonstrated extraction,
+date and evidence-mapping omissions; do not run it or change the prompt here.
+
+Verified mode-0600 backup created before writes. Final checks: all 20 other application
+tables and every stored column of Runs 1–3 unchanged; only Run 4 added, no preference
+or contact acceptance. Operational/import/user `.gitignore` fingerprints unchanged;
+isolated integrity ok, zero FK violations. Existing focused research suites: **140
+passed in 6.03 s**; both runs revalidated; selected Run 4 viewer HTTP 200 with no
+listener or database write. See [evaluation report](docs/M3.1b.1.md) for compatibility,
+pricing, complete metric/scoring definitions, concerns, preservation and viewer steps.
+Complete dossier/evidence/citations and source-review supplements remain local in
+`data/validation/m313/ABB-complete-report.txt` and adjacent JSON artifacts. PR #7
+remains open; existing branch/HEAD and user changes preserved. No production code,
+dependencies, deployment, commit, push or merge is part of this evaluation.
 
 ## M3.1a.2 — structured output/tool compatibility investigation (complete)
 
